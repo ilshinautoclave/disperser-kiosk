@@ -510,7 +510,7 @@ html[lang="zh"] *, html[lang="zh"] *::before, html[lang="zh"] *::after { word-br
 .v3d-status { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #8DEBFF; font-size: 26px; font-weight: 700; pointer-events: none; }
 </style>
 <script type="importmap">{"imports":{"three":"./assets/3d/three/build/three.module.min.js","three/addons/":"./assets/3d/three/examples/jsm/"}}</script>
-<script type="module" src="assets/3d/viewer.js?v=13"></script>
+<script type="module" src="assets/3d/viewer.js?v=14"></script>
 </head>
 <body>
 <div id="kiosk-scaler">
@@ -1047,7 +1047,7 @@ rows: [
 const EQUIP_DATA = [
 { key: 'NLM100', col: 0, has3d: true, img: 'assets/img/nlm100.webp', tag: { ko: '소형 · Lab', en: 'Compact · Lab' }, name: 'NLM100',
 desc: { ko: 'PCB 제어와 모터 속도 조절로 압력·유량을 맞추는 컴팩트 연구용 장비. 이동과 운반이 쉽습니다.', en: 'Compact lab unit with PCB control; motor speed sets pressure and flow. Easy to move.' } },
-{ key: 'NH500', col: 1, img: 'assets/img/nh500.webp', tag: { ko: '중형 · 파일럿', en: 'Mid-size · Pilot' }, name: 'NH500',
+{ key: 'NH500', col: 1, has3d: true, img: 'assets/img/nh500.webp', tag: { ko: '중형 · 파일럿', en: 'Mid-size · Pilot' }, name: 'NH500',
 desc: { ko: '유압·냉각 시스템을 기본 적용해 장시간 연속 운전이 가능한 파일럿 라인용 장비. 스테인리스 스틸로 내식성 우수.', en: 'Hydraulic and cooling systems for long continuous runs on pilot lines; stainless steel for corrosion resistance.' } },
 { key: 'NH8000', col: 4, has3d: true, img: 'assets/img/nh8000.webp', tag: { ko: '대형 · 양산', en: 'Large · Production' }, name: 'NH8000',
 desc: { ko: '최대 8 L/min 대용량 양산 설비. NH2000 · NH4000 · NH8000 NH 시리즈로 생산 규모에 맞춰 선택합니다.', en: 'Up to 8 L/min for mass production. Choose NH2000, NH4000 or NH8000 by production scale.' } }
