@@ -1,37 +1,60 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const MODELS = {
   NLM100: { url: 'assets/3d/nlm100.glb?v=2', az: 305, el: 14 },
   NH8000: { url: 'assets/3d/nh8000.glb?v=3', az: 25, el: 16 },
 };
 let renderer, scene, camera, controls, current, raf, holder, home, idleT = 0;
+let composer, aoPass, key, ground;
 const cache = {};
+const ENV = new URLSearchParams(location.search).get('env') || 'studio';
 const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-const steel = new THREE.MeshStandardMaterial({ color: 0xb9c0c9, metalness: 0.88, roughness: 0.3, envMapIntensity: 0.85 });
 
 function init() {
   holder = document.getElementById('v3dCanvas');
-  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.85;
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+  renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.05;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   holder.appendChild(renderer.domElement);
   scene = new THREE.Scene();
   const pm = new THREE.PMREMGenerator(renderer);
-  scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.add(new THREE.HemisphereLight(0xdfefff, 0x1a2436, 0.6));
-  const key = new THREE.DirectionalLight(0xffffff, 2.4); key.position.set(3, 5, 4); scene.add(key);
-  const rim = new THREE.DirectionalLight(0x8fdfff, 0.8); rim.position.set(-4, 2, -3); scene.add(rim);
-  camera = new THREE.PerspectiveCamera(32, 1, 0.01, 200);
+  scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;   // 로딩 전 임시
+  new EXRLoader().load('assets/3d/env/' + ENV + '.exr', t => {
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    scene.environment = pm.fromEquirectangular(t).texture; t.dispose();
+  });
+  scene.environmentIntensity = 0.9;
+  key = new THREE.DirectionalLight(0xffffff, 2.2);
+  key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.radius = 4;
+  scene.add(key); scene.add(key.target);
+  const fill = new THREE.DirectionalLight(0xbfe6ff, 0.5); fill.position.set(-4, 2, -3); scene.add(fill);
+  ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.45 }));
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+  camera = new THREE.PerspectiveCamera(30, 1, 0.01, 200);
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true; controls.dampingFactor = 0.08; controls.enablePan = false;
-  controls.autoRotate = true; controls.autoRotateSpeed = 0.9;
+  controls.maxPolarAngle = Math.PI * 0.53;
+  controls.autoRotate = true; controls.autoRotateSpeed = 0.8;
   controls.addEventListener('start', () => { controls.autoRotate = false; idleT = performance.now(); });
   controls.addEventListener('end', () => { idleT = performance.now(); });
+  const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+  composer = new EffectComposer(renderer, rt);
+  composer.addPass(new RenderPass(scene, camera));
+  aoPass = new GTAOPass(scene, camera, 4, 4);
+  aoPass.blendIntensity = 0.9;
+  composer.addPass(aoPass);
+  composer.addPass(new OutputPass());
   new ResizeObserver(resize).observe(holder);
 }
 function resize() {
@@ -39,55 +62,108 @@ function resize() {
   const w = holder.clientWidth, h = holder.clientHeight;
   if (!w || !h) return;
   renderer.setSize(w, h, false); renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%';
+  composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h);
   camera.aspect = w / h; camera.updateProjectionMatrix();
 }
-function shadowDisc(r) {
+function contactDisc(r) {
   const c = document.createElement('canvas'); c.width = c.height = 256;
-  const g = c.getContext('2d'), gr = g.createRadialGradient(128, 128, 10, 128, 128, 128);
-  gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  const g = c.getContext('2d'), gr = g.createRadialGradient(128, 128, 8, 128, 128, 128);
+  gr.addColorStop(0, 'rgba(0,0,0,0.5)'); gr.addColorStop(0.6, 'rgba(0,0,0,0.18)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(r, r), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
   m.rotation.x = -Math.PI / 2; return m;
+}
+// 헤어라인(브러시드) 스테인리스 질감: UV 없이 월드 좌표로 줄무늬·얼룩 생성
+function brushed(p, strength) {
+  p.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vWP; varying vec3 vWN;
+float h1(float x){ return fract(sin(x * 127.1) * 43758.5453); }
+float n1(float x){ float i = floor(x), f = fract(x); return mix(h1(i), h1(i + 1.0), f * f * (3.0 - 2.0 * f)); }
+float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+{ vec3 an = abs(vWN);
+  vec2 uv = (an.x > an.y && an.x > an.z) ? vWP.zy : ((an.y > an.z) ? vWP.xz : vWP.xy);
+  float line = n1(uv.y * 320.0 + n2(uv * 4.0) * 12.0);
+  float blot = n2(uv * 5.0) * 0.6 + n2(uv * 17.0) * 0.4;
+  roughnessFactor = clamp(roughnessFactor + (line - 0.5) * ${(0.07 * strength).toFixed(3)} + (blot - 0.5) * ${(0.10 * strength).toFixed(3)}, 0.05, 1.0);
+  diffuseColor.rgb *= 0.96 + 0.06 * blot; }`);
+  };
+  p.customProgramCacheKey = () => 'brushed' + strength;
+}
+// 재질을 사실적으로 보정 (도장면은 클리어코트, 금속은 반사 강화)
+function upgrade(m) {
+  if (!m || !m.isMeshStandardMaterial) return m;
+  const p = new THREE.MeshPhysicalMaterial({
+    color: m.color.clone(), metalness: m.metalness, roughness: m.roughness, transparent: m.transparent,
+    opacity: m.opacity, side: m.side, emissive: m.emissive.clone(), emissiveIntensity: m.emissiveIntensity });
+  if (m.transparent) {                      // 유리
+    p.opacity = 0.1; p.roughness = 0.03; p.metalness = 0;
+    p.envMapIntensity = 0.7; p.depthWrite = false;
+  } else if (m.metalness > 0.5) {           // 스테인리스
+    p.metalness = 1.0; p.roughness = Math.min(m.roughness, 0.26) + 0.04; p.envMapIntensity = 1.15; brushed(p, 1.0);
+  } else {                                  // 분체도장·플라스틱
+    p.clearcoat = 0.35; p.clearcoatRoughness = 0.35; p.roughness = Math.max(m.roughness, 0.45); p.envMapIntensity = 0.8; brushed(p, 0.0);
+  }
+  return p;
 }
 function frame(cfg, size) {
   const R = size.length() * 0.5;
   const dist = R / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 0.82;
   const az = THREE.MathUtils.degToRad(cfg.az), el = THREE.MathUtils.degToRad(cfg.el);
   home = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(dist);
-  camera.position.copy(home); controls.target.set(0, 0, 0);
+  camera.position.copy(home); camera.near = dist / 100; camera.far = dist * 10; camera.updateProjectionMatrix();
+  controls.target.set(0, 0, 0);
   controls.minDistance = dist * 0.35; controls.maxDistance = dist * 1.6; controls.update();
+  const s = Math.max(size.x, size.z) * 0.9, L = size.length();
+  key.position.set(L * 0.8, L * 1.6, L * 0.9);
+  key.target.position.set(0, -size.y / 2, 0);
+  const sc = key.shadow.camera; sc.left = -s; sc.right = s; sc.top = s; sc.bottom = -s; sc.near = 0.01; sc.far = L * 5; sc.updateProjectionMatrix();
+  ground.scale.set(s * 4, s * 4, 1); ground.position.y = -size.y / 2;
+  aoPass.updateGtaoMaterial({ radius: R * 0.06, distanceExponent: 1.5, thickness: R * 0.03, scale: 1.0, samples: 16 });
 }
 function setStatus(t) { const s = document.getElementById('v3dStatus'); if (s) { s.textContent = t || ''; s.style.display = t ? 'flex' : 'none'; } }
 
 function loop() {
   raf = requestAnimationFrame(loop);
   if (!controls.autoRotate && performance.now() - idleT > 6000) controls.autoRotate = true;
-  controls.update(); renderer.render(scene, camera);
+  controls.update(); composer.render();
 }
 
-window.open3D = function (key) {
-  const cfg = MODELS[key]; if (!cfg) return;
+window.open3D = function (k) {
+  const cfg = MODELS[k]; if (!cfg) return;
   document.getElementById('viewer3d').classList.add('show');
-  document.getElementById('v3dName').textContent = key;
+  document.getElementById('v3dName').textContent = k;
   if (!renderer) init();
   resize();
   if (current) { scene.remove(current); current = null; }
   controls.autoRotate = true;
-  const show = (obj) => {
-    current = obj; scene.add(obj); frame(cfg, obj.userData.size); setStatus('');
-  };
-  if (cache[key]) show(cache[key]);
+  const show = (obj) => { current = obj; scene.add(obj); frame(cfg, obj.userData.size); setStatus(''); };
+  if (cache[k]) show(cache[k]);
   else {
-    setStatus(window.T3 ? T3('3D 모델 불러오는 중…', 'Loading 3D model…', '正在加载3D模型…') : 'Loading…');
+    setStatus((typeof T3 === 'function') ? T3('3D 모델 불러오는 중…', 'Loading 3D model…', '正在加载3D模型…') : 'Loading…');
     loader.load(cfg.url, g => {
-      const o = g.scene;
-      o.traverse(n => { if (n.isMesh && n.material) { const m = n.material; m.envMapIntensity = m.metalness > 0.5 ? 0.9 : 0.6; if (m.transparent) { m.depthWrite = false; n.renderOrder = 2; } } });
+      const o = g.scene, done = new Map();
+      o.traverse(n => {
+        if (!n.isMesh) return;
+        if (!n.geometry.attributes.normal) n.geometry.computeVertexNormals();
+        if (!done.has(n.material)) done.set(n.material, upgrade(n.material));
+        n.material = done.get(n.material);
+        n.castShadow = !n.material.transparent; n.receiveShadow = true;
+        if (n.material.transparent) n.renderOrder = 2;
+      });
       const b = new THREE.Box3().setFromObject(o), c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3());
       const grp = new THREE.Group(); o.position.sub(c); grp.add(o);
-      const sh = shadowDisc(Math.max(s.x, s.z) * 1.5); sh.position.y = -s.y / 2 - 0.001; grp.add(sh);
-      grp.userData.size = s; cache[key] = grp;
-      if (document.getElementById('v3dName').textContent === key) show(grp);
-    }, undefined, () => setStatus(window.T3 ? T3('3D 모델을 불러오지 못했습니다', 'Could not load the 3D model', '无法加载3D模型') : 'Error'));
+      const sh = contactDisc(Math.max(s.x, s.z) * 1.4); sh.position.y = -s.y / 2 + 0.001; grp.add(sh);
+      grp.userData.size = s; cache[k] = grp;
+      if (document.getElementById('v3dName').textContent === k) show(grp);
+    }, undefined, (e) => { console.error('3D', e); setStatus((typeof T3 === 'function') ? T3('3D 모델을 불러오지 못했습니다', 'Could not load the 3D model', '无法加载3D模型') : 'Error'); });
   }
   cancelAnimationFrame(raf); loop();
 };
