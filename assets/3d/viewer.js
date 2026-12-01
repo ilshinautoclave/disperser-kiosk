@@ -5,8 +5,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 const MODELS = {
-  NLM100: { url: 'assets/3d/nlm100.glb?v=1', az: 35, el: 18 },
-  NH8000: { url: 'assets/3d/nh8000.glb?v=1', az: 32, el: 20 },
+  NLM100: { url: 'assets/3d/nlm100.glb?v=2', az: 305, el: 14 },
+  NH8000: { url: 'assets/3d/nh8000.glb?v=3', az: 25, el: 16 },
 };
 let renderer, scene, camera, controls, current, raf, holder, home, idleT = 0;
 const cache = {};
@@ -17,7 +17,7 @@ function init() {
   holder = document.getElementById('v3dCanvas');
   renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.9;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.85;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   holder.appendChild(renderer.domElement);
   scene = new THREE.Scene();
@@ -81,7 +81,7 @@ window.open3D = function (key) {
     setStatus(window.T3 ? T3('3D 모델 불러오는 중…', 'Loading 3D model…', '正在加载3D模型…') : 'Loading…');
     loader.load(cfg.url, g => {
       const o = g.scene;
-      o.traverse(n => { if (n.isMesh) n.material = steel; });
+      o.traverse(n => { if (n.isMesh && n.material) { const m = n.material; m.envMapIntensity = m.metalness > 0.5 ? 0.9 : 0.6; if (m.transparent) { m.depthWrite = false; n.renderOrder = 2; } } });
       const b = new THREE.Box3().setFromObject(o), c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3());
       const grp = new THREE.Group(); o.position.sub(c); grp.add(o);
       const sh = shadowDisc(Math.max(s.x, s.z) * 1.5); sh.position.y = -s.y / 2 - 0.001; grp.add(sh);
