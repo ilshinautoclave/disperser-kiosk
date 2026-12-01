@@ -10,11 +10,15 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const MODELS = {
-  NLM100: { url: 'assets/3d/nlm100.glb?v=2', az: 305, el: 14 },
-  NH8000: { url: 'assets/3d/nh8000.glb?v=3', az: 25, el: 16 },
+  NLM100: { url: 'assets/3d/nlm100.glb?v=3', az: 305, el: 14,
+    covers: [{ node: 'MOV_COVER', pivot: [0.162, 0.110, 0], axis: [0, 0, 1], open: -103.5 }] },
+  NH8000: { url: 'assets/3d/nh8000.glb?v=4', az: 25, el: 16,
+    covers: [{ node: 'MOV_LIDF', pivot: [0, 1.650, 0.285], axis: [1, 0, 0], open: 75 },
+             { node: 'MOV_LIDB', pivot: [0, 1.650, 0.665], axis: [1, 0, 0], open: -75 }] },
 };
 let renderer, scene, camera, controls, current, raf, holder, home, idleT = 0;
 let composer, aoPass, key, ground;
+let coverT = 0, coverTarget = 0, lastT = 0;
 const cache = {};
 const ENV = new URLSearchParams(location.search).get('env') || 'studio';
 const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
@@ -133,7 +137,23 @@ function setStatus(t) { const s = document.getElementById('v3dStatus'); if (s) {
 function loop() {
   raf = requestAnimationFrame(loop);
   if (!controls.autoRotate && performance.now() - idleT > 6000) controls.autoRotate = true;
+  const now = performance.now(), dt = Math.min((now - (lastT || now)) / 1000, 0.25); lastT = now;
+  if (current && coverT !== coverTarget) {
+    coverT += Math.sign(coverTarget - coverT) * Math.min(Math.abs(coverTarget - coverT), dt / 1.6);
+    const e = coverT < 0.5 ? 4 * coverT ** 3 : 1 - Math.pow(-2 * coverT + 2, 3) / 2;
+    current.userData.pivots.forEach(p => p.pv.quaternion.setFromAxisAngle(p.axis, p.open * e));
+  }
   controls.update(); composer.render();
+}
+function coverLabel() {
+  const b = document.getElementById('v3dCoverBtn'); if (!b) return;
+  const k = coverTarget ? 'v3d_shut' : 'v3d_open'; b.setAttribute('data-i18n', k);
+  try { b.innerHTML = I18N[currentLang][k]; } catch (e) {}
+}
+window.toggleCover3D = function () { coverTarget = coverTarget ? 0 : 1; coverLabel(); };
+function setCover(v, instant) {
+  coverTarget = v; if (instant) { coverT = v; if (current) current.userData.pivots.forEach(p => p.pv.quaternion.setFromAxisAngle(p.axis, p.open * v)); }
+  coverLabel();
 }
 
 window.open3D = function (k) {
@@ -144,7 +164,8 @@ window.open3D = function (k) {
   resize();
   if (current) { scene.remove(current); current = null; }
   controls.autoRotate = true;
-  const show = (obj) => { current = obj; scene.add(obj); frame(cfg, obj.userData.size); setStatus(''); };
+  const show = (obj) => { current = obj; scene.add(obj); setCover(0, true); frame(cfg, obj.userData.size); setStatus('');
+    document.getElementById('v3dCoverBtn').style.display = obj.userData.pivots.length ? '' : 'none'; };
   if (cache[k]) show(cache[k]);
   else {
     setStatus((typeof T3 === 'function') ? T3('3D 모델 불러오는 중…', 'Loading 3D model…', '正在加载3D模型…') : 'Loading…');
@@ -159,7 +180,13 @@ window.open3D = function (k) {
         if (n.material.transparent) n.renderOrder = 2;
       });
       const b = new THREE.Box3().setFromObject(o), c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3());
-      const grp = new THREE.Group(); o.position.sub(c); grp.add(o);
+      const grp = new THREE.Group(); o.position.sub(c); grp.add(o); grp.updateMatrixWorld(true);
+      grp.userData.pivots = (cfg.covers || []).map(cv => {
+        const nd = o.getObjectByName(cv.node); if (!nd) return null;
+        const pv = new THREE.Group(); pv.position.fromArray(cv.pivot); o.add(pv); pv.updateMatrixWorld(true);
+        pv.attach(nd);
+        return { pv, axis: new THREE.Vector3().fromArray(cv.axis).normalize(), open: THREE.MathUtils.degToRad(cv.open) };
+      }).filter(Boolean);
       const sh = contactDisc(Math.max(s.x, s.z) * 1.4); sh.position.y = -s.y / 2 + 0.001; grp.add(sh);
       grp.userData.size = s; cache[k] = grp;
       if (document.getElementById('v3dName').textContent === k) show(grp);
@@ -168,6 +195,7 @@ window.open3D = function (k) {
   cancelAnimationFrame(raf); loop();
 };
 window.reset3D = function () {
+  setCover(0);
   if (!home) return; camera.position.copy(home); controls.target.set(0, 0, 0); controls.autoRotate = true; controls.update();
 };
 window.close3D = function () {
