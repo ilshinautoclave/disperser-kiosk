@@ -1193,7 +1193,7 @@ document.getElementById('procGrid').innerHTML = PROC_DATA.map(p => `
 <div class="proc-card glass">
 <span class="why-badge" style="background:var(--cyan);color:#021022;">${L(p.badge)}</span>
 <h4 style="margin-top:14px;font-size:31px;font-weight:900;">${L(p.title)}</h4>
-<div class="proc-photo" style="background-image:url(assets/img/flow/proc_${p.kind}.jpg)"><span class="ba b">BEFORE</span><span class="ba a">AFTER</span></div>
+<div class="proc-photo" style="background-image:url(assets/img/flow/proc_${p.kind}.jpg?v=2)"><span class="ba b">BEFORE</span><span class="ba a">AFTER</span></div>
 <p style="font-size:23px;line-height:1.55;color:var(--white-dim);font-weight:500;">${L(p.desc).replace(/<b>/g, '<b style="color:var(--cyan-b)">')}</p>
 <div class="proc-tags">${L(p.tags).map(t => `<span>${t}</span>`).join('')}</div>
 </div>`).join('');
