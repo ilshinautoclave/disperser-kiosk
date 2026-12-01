@@ -10,10 +10,10 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const MODELS = {
-  NLM100: { url: 'assets/3d/nlm100.glb?v=5', az: 305, el: 14,
+  NLM100: { url: 'assets/3d/nlm100.glb?v=6', az: 305, el: 14,
     covers: [{ node: 'MOV_COVER', pivot: [0.162, 0.110, 0], axis: [0, 0, 1], open: -103.5 }] },
   NH500: { url: 'assets/3d/nh500.glb?v=2', az: 25, el: 14 },
-  NH8000: { url: 'assets/3d/nh8000.glb?v=5', az: 25, el: 16,
+  NH8000: { url: 'assets/3d/nh8000.glb?v=6', az: 25, el: 16,
     covers: [{ node: 'MOV_LIDF', pivot: [0, 1.650, 0.285], axis: [1, 0, 0], open: 75 },
              { node: 'MOV_LIDB', pivot: [0, 1.650, 0.665], axis: [1, 0, 0], open: -75 }] },
 };
