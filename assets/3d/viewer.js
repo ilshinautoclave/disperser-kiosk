@@ -12,8 +12,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 const DIMS = { NLM100: [583, 576, 435, 45, true], NH500: [850, 800, 1500, 600], NH8000: [3100, 1100, 2100, 2500] };
 const VIEWS = {   // 모델 좌표 기준 포인트 뷰 [대상, 카메라 오프셋, 커버 열기]
   NH8000: [
-    { id: 'pump', ko: '🔧 고압 펌프', en: '🔧 HP pump', zh: '🔧 高压泵', t: [0.50, 1.22, 0.60], c: [0.30, 0.30, 1.05], open: true },
-    { id: 'chamber', ko: '💎 분산 챔버', en: '💎 Chamber', zh: '💎 分散腔', t: [0.44, 0.93, 0.80], c: [0.22, 0.80, 0.62], open: true },
+    { id: 'core', ko: '⚙️ 핵심 구조 보기', en: '⚙️ Core structure', zh: '⚙️ 核心结构', t: [0.50, 0.94, 0.66], c: [0.0, 1.50, 0.85], hide: true, open: true },
   ],
 };
 const MODELS = {
@@ -59,7 +58,7 @@ function init() {
   controls.enableDamping = true; controls.dampingFactor = 0.08; controls.enablePan = false;
   controls.maxPolarAngle = Math.PI * 0.53;
   controls.autoRotate = true; controls.autoRotateSpeed = 0.8;
-  controls.addEventListener('start', () => { controls.autoRotate = false; fly = null; idleT = performance.now(); });
+  controls.addEventListener('start', () => { controls.autoRotate = false; idleT = performance.now(); });
   controls.addEventListener('end', () => { idleT = performance.now(); });
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
   composer = new EffectComposer(renderer, rt);
@@ -170,7 +169,7 @@ function coverLabel() {
   const k = coverTarget ? 'v3d_shut' : 'v3d_open'; b.setAttribute('data-i18n', k);
   try { b.innerHTML = I18N[currentLang][k]; } catch (e) {}
 }
-window.toggleCover3D = function () { coverTarget = coverTarget ? 0 : 1; coverLabel(); };
+window.toggleCover3D = function () { coverTarget = coverTarget ? 0 : 1; if (current) current.userData.pivots.forEach(p => p.pv.visible = true); coverLabel(); };
 function setCover(v, instant) {
   coverTarget = v; if (instant) { coverT = v; if (current) current.userData.pivots.forEach(p => p.pv.quaternion.setFromAxisAngle(p.axis, p.open * v)); }
   coverLabel();
@@ -271,6 +270,7 @@ window.view3D = function (i) {
   controls.autoRotate = false; idleT = performance.now() + 60000;
   fly = { t0: performance.now(), p0: camera.position.clone(), q0: controls.target.clone(), p1: P, q1: T };
   if (v.open !== undefined) setCover(v.open ? 1 : 0);
+  if (v.hide) current.userData.pivots.forEach(p => p.pv.visible = false);
   document.querySelectorAll('.v3d-view').forEach((b, j) => b.classList.toggle('on', j === i));
 };
 function stepFly() {
@@ -281,6 +281,7 @@ function stepFly() {
 }
 window.reset3D = function () {
   document.querySelectorAll('.v3d-view').forEach(b => b.classList.remove('on')); fly = null;
+  if (current) current.userData.pivots.forEach(p => p.pv.visible = true);
   setCover(0);
   if (!home) return; camera.position.copy(home); controls.target.set(0, 0, 0); controls.autoRotate = true; controls.update();
 };
