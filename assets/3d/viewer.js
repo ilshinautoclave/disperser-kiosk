@@ -9,6 +9,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
+const DIMS = { NLM100: [583, 576, 435, 45], NH500: [850, 800, 1500, 600], NH8000: [3100, 1100, 2100, 2500] };
 const MODELS = {
   NLM100: { url: 'assets/3d/nlm100.glb?v=8', az: 305, el: 14,
     covers: [{ node: 'MOV_COVER', pivot: [0.162, 0.110, 0], axis: [0, 0, 1], open: -103.5 }] },
@@ -172,7 +173,7 @@ window.open3D = function (k) {
   resize();
   if (current) { scene.remove(current); current = null; }
   controls.autoRotate = true;
-  const show = (obj) => { current = obj; scene.add(obj); setCover(0, true); frame(cfg, obj.userData.size); setStatus('');
+  const show = (obj) => { current = obj; scene.add(obj); setCover(0, true); frame(cfg, obj.userData.size); setStatus(''); refreshDims();
     document.getElementById('v3dCoverBtn').style.display = obj.userData.pivots.length ? '' : 'none'; };
   if (cache[k]) show(cache[k]);
   else {
@@ -202,6 +203,48 @@ window.open3D = function (k) {
   }
   cancelAnimationFrame(raf); loop();
 };
+// ---------- 치수 표시 ----------
+let dimOn = false;
+function labelSprite(text, h) {
+  const c = document.createElement('canvas'), g = c.getContext('2d'); const fs = 64;
+  g.font = `800 ${fs}px Pretendard, 'Noto Sans KR', sans-serif`; const w = Math.ceil(g.measureText(text).width) + 48;
+  c.width = w; c.height = fs + 36; g.font = `800 ${fs}px Pretendard, 'Noto Sans KR', sans-serif`;
+  g.fillStyle = 'rgba(4,20,40,0.85)'; g.strokeStyle = '#3FD8FF'; g.lineWidth = 5;
+  g.beginPath(); g.roundRect(3, 3, w - 6, c.height - 6, 18); g.fill(); g.stroke();
+  g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, c.height / 2 + 2);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  sp.scale.set(h * w / c.height, h, 1); sp.renderOrder = 10; return sp;
+}
+function dimLine(a, b, tick, L, text, grp, off) {
+  const mat = new THREE.LineBasicMaterial({ color: 0x3FD8FF, depthTest: false, transparent: true });
+  const pts = [a, b, a.clone().add(tick), a.clone().sub(tick), b.clone().add(tick), b.clone().sub(tick)];
+  const segs = [a, b, a.clone().add(tick), a.clone().sub(tick), b.clone().add(tick), b.clone().sub(tick)];
+  const geo = new THREE.BufferGeometry().setFromPoints(segs);
+  const ln = new THREE.LineSegments(geo, mat); ln.renderOrder = 9; grp.add(ln);
+  const sp = labelSprite(text, L); sp.position.copy(a).add(b).multiplyScalar(0.5).add(off); grp.add(sp);
+}
+function buildDims(obj, k) {
+  const d = DIMS[k]; if (!d) return null;
+  const s = obj.userData.size, x = s.x / 2, y = s.y / 2, z = s.z / 2, o = Math.max(s.x, s.z) * 0.06, L = Math.max(s.x, s.y, s.z) * 0.045;
+  const g = new THREE.Group(), V = (a, b, c) => new THREE.Vector3(a, b, c), f = n => n.toLocaleString('en-US') + ' mm';
+  dimLine(V(-x, -y, z + o), V(x, -y, z + o), V(0, 0, o * 0.4), L, 'W ' + f(d[0]), g, V(0, -L * 0.9, o * 0.6));
+  dimLine(V(x + o, -y, -z), V(x + o, -y, z), V(o * 0.4, 0, 0), L, 'D ' + f(d[1]), g, V(o * 0.9, -L * 0.9, 0));
+  dimLine(V(x + o, -y, z + o), V(x + o, y, z + o), V(o * 0.4, 0, 0), L, 'H ' + f(d[2]), g, V(o * 0.4 + L * 2.6, 0, 0));
+  return g;
+}
+function refreshDims() {
+  const b = document.getElementById('v3dDimBtn'); if (b) b.classList.toggle('on', dimOn);
+  if (!current) return;
+  const k = document.getElementById('v3dName').textContent;
+  if (current.userData.dims && current.userData.dimsLang !== currentLangSafe()) { current.remove(current.userData.dims); current.userData.dims = null; }
+  if (dimOn && !current.userData.dims) { current.userData.dims = buildDims(current, k); current.userData.dimsLang = currentLangSafe(); if (current.userData.dims) current.add(current.userData.dims); }
+  if (current.userData.dims) current.userData.dims.visible = dimOn;
+  const kg = document.getElementById('v3dKg'), d = DIMS[k];
+  if (kg) { kg.style.display = d ? '' : 'none'; if (d) kg.textContent = '⚖ ' + ((typeof T3 === 'function') ? T3('약 ', 'Approx. ', '约 ') : '') + d[3].toLocaleString('en-US') + ' kg'; }
+}
+function currentLangSafe() { try { return currentLang; } catch (e) { return 'ko'; } }
+window.toggleDims3D = function () { dimOn = !dimOn; refreshDims(); };
 window.reset3D = function () {
   setCover(0);
   if (!home) return; camera.position.copy(home); controls.target.set(0, 0, 0); controls.autoRotate = true; controls.update();
@@ -210,3 +253,4 @@ window.close3D = function () {
   document.getElementById('viewer3d').classList.remove('show');
   cancelAnimationFrame(raf);
 };
+window.refreshDims3D = refreshDims;

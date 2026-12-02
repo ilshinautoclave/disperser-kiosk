@@ -502,6 +502,12 @@ html[lang="zh"] *, html[lang="zh"] *::before, html[lang="zh"] *::after { word-br
 .v3d-title em { font-style: normal; color: var(--cyan); margin-left: 12px; font-size: 26px; font-weight: 800; }
 .v3d-hint { margin-left: auto; color: rgba(220,235,255,0.75); font-size: 21px; font-weight: 600; }
 .v3d-btn { height: 62px; padding: 0 26px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.06); color: #fff; font-size: 22px; font-weight: 800; cursor: pointer; }
+.v3d-title { white-space: nowrap; }
+.v3d-btn { white-space: nowrap; }
+.v3d-head .v3d-hint { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.v3d-kg { white-space: nowrap; margin-left: 18px; padding: 6px 16px; border-radius: 999px; background: rgba(63,216,255,0.12); border: 1px solid rgba(63,216,255,0.45); color: #fff; font-size: 22px; font-weight: 800; vertical-align: middle; }
+.v3d-btn.dim.on { background: rgba(63,216,255,0.22); border-color: var(--cyan); color: #fff; }
+.v3d-btn.dim { border-color: rgba(63,216,255,0.6); color: #8DEBFF; }
 .v3d-btn.cover { border-color: rgba(63,216,255,0.6); color: #8DEBFF; }
 .v3d-btn.close { background: var(--cyan); color: #04111f; border-color: transparent; }
 .v3d-stage { position: relative; flex: 1; min-height: 0; border-radius: 26px; border: 1px solid rgba(63,216,255,0.22); overflow: hidden; background: radial-gradient(900px 520px at 50% 58%, rgba(255,255,255,0.07), transparent 70%); }
@@ -510,7 +516,7 @@ html[lang="zh"] *, html[lang="zh"] *::before, html[lang="zh"] *::after { word-br
 .v3d-status { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #8DEBFF; font-size: 26px; font-weight: 700; pointer-events: none; }
 </style>
 <script type="importmap">{"imports":{"three":"./assets/3d/three/build/three.module.min.js","three/addons/":"./assets/3d/three/examples/jsm/"}}</script>
-<script type="module" src="assets/3d/viewer.js?v=22"></script>
+<script type="module" src="assets/3d/viewer.js?v=24"></script>
 </head>
 <body>
 <div id="kiosk-scaler">
@@ -719,8 +725,9 @@ html[lang="zh"] *, html[lang="zh"] *::before, html[lang="zh"] *::after { word-br
 </div>
 <div class="viewer3d" id="viewer3d">
 <div class="v3d-head">
-<div class="v3d-title"><span id="v3dName">NH8000</span><em data-i18n="v3d_label">3D 모델</em></div>
+<div class="v3d-title"><span id="v3dName">NH8000</span><em data-i18n="v3d_label">3D 모델</em><span class="v3d-kg" id="v3dKg"></span></div>
 <div class="v3d-hint" data-i18n="v3d_hint">👆 드래그해서 돌려보고, 두 손가락으로 확대해 보세요</div>
+<button class="v3d-btn dim" id="v3dDimBtn" onclick="toggleDims3D()" data-i18n="v3d_dim">📏 치수</button>
 <button class="v3d-btn cover" id="v3dCoverBtn" onclick="toggleCover3D()" data-i18n="v3d_open">🔓 커버 열기</button>
 <button class="v3d-btn" onclick="reset3D()" data-i18n="v3d_reset">↺ 처음 각도</button>
 <button class="v3d-btn close" onclick="close3D()" data-i18n="v3d_close">✕ 닫기</button>
@@ -838,7 +845,7 @@ hud_state_t: '🔬 출구 시료 상태', hud_size_t: '📏 입자 · 액적 크
 sc_small: '작음', sc_big: '큼', sc_uneven: '불균일', sc_even: '균일',
 sim_note: '※ 이해를 돕기 위한 개념 시각화이며, 실제 입자 크기와 결과는 시료·공정 조건에 따라 다릅니다.',
 eq_badge: 'Nano Disperser 라인업', eq_head: '연구용 소형 장비부터 파일럿, 대형 양산 설비까지 — 공정 규모에 맞춰 선택하세요.',
-eq_hud_suffix: '주요 제원', v3d_btn: '3D로 보기', v3d_label: '3D 모델', v3d_hint: '👆 드래그해서 돌려보고, 두 손가락으로 확대해 보세요', v3d_reset: '↺ 처음 각도', v3d_close: '✕ 닫기', v3d_open: '🔓 커버 열기', v3d_shut: '🔒 커버 닫기', btn_spec: '📋 전체 모델 제원표 보기',
+eq_hud_suffix: '주요 제원', v3d_btn: '3D로 보기', v3d_label: '3D 모델', v3d_hint: '👆 드래그해서 돌려보고, 두 손가락으로 확대해 보세요', v3d_reset: '↺ 처음 각도', v3d_close: '✕ 닫기', v3d_open: '🔓 커버 열기', v3d_dim: '📏 치수', v3d_shut: '🔒 커버 닫기', btn_spec: '📋 전체 모델 제원표 보기',
 contact_title: '회사 정보 · 오시는 길', c_tel: '제품 문의 · A/S', c_tel_v: '제품문의 042-602-8021<br>A/S 042-602-8018',
 c_web: '홈페이지', c_main: '대표 전화 · 팩스', c_biz: '사업 분야', c_biz_v: '고압분산기 · HPP · CIP/WIP<br>고온·고압 장비 설계·제조',
 loc_hq: '본사 · 제1공장', loc_p2: '제2공장', loc_p3: '제3공장 · 기술연구소',
@@ -867,7 +874,7 @@ hud_state_t: '🔬 Output sample', hud_size_t: '📏 Particle / droplet size', h
 sc_small: 'Small', sc_big: 'Large', sc_uneven: 'Uneven', sc_even: 'Uniform',
 sim_note: '※ Conceptual visualization only. Actual particle size and results depend on the sample and process conditions.',
 eq_badge: 'Nano Disperser Lineup', eq_head: 'From compact lab units to pilot and large production systems — choose by process scale.',
-eq_hud_suffix: 'key specs', v3d_btn: 'View in 3D', v3d_label: '3D model', v3d_hint: '👆 Drag to rotate, pinch to zoom', v3d_reset: '↺ Reset view', v3d_close: '✕ Close', v3d_open: '🔓 Open cover', v3d_shut: '🔒 Close cover', btn_spec: '📋 Full Specification Table',
+eq_hud_suffix: 'key specs', v3d_btn: 'View in 3D', v3d_label: '3D model', v3d_hint: '👆 Drag to rotate, pinch to zoom', v3d_reset: '↺ Reset view', v3d_close: '✕ Close', v3d_open: '🔓 Open cover', v3d_dim: '📏 Dimensions', v3d_shut: '🔒 Close cover', btn_spec: '📋 Full Specification Table',
 contact_title: 'Company Info &amp; Location', c_tel: 'Sales · Service', c_tel_v: 'Sales +82-42-602-8021<br>Service +82-42-602-8018',
 c_web: 'Website', c_main: 'Main line · Fax', c_biz: 'Business', c_biz_v: 'Homogenizers · HPP · CIP/WIP<br>High-temp &amp; high-pressure systems',
 loc_hq: 'HQ &amp; Plant 1', loc_p2: 'Plant 2', loc_p3: 'Plant 3 &amp; R&amp;D',
@@ -896,7 +903,7 @@ hud_state_t: '🔬 出口样品状态', hud_size_t: '📏 颗粒 · 液滴尺寸
 sc_small: '小', sc_big: '大', sc_uneven: '不均匀', sc_even: '均匀',
 sim_note: '※ 此为便于理解的概念演示,实际粒径与结果因样品及工艺条件而异。',
 eq_badge: 'Nano Disperser 产品阵容', eq_head: '从研究用小型设备到中试及大型量产设备 — 按工艺规模选择。',
-eq_hud_suffix: '主要参数', v3d_btn: '3D 查看', v3d_label: '3D 模型', v3d_hint: '👆 拖动旋转，双指缩放', v3d_reset: '↺ 恢复视角', v3d_close: '✕ 关闭', v3d_open: '🔓 打开盖板', v3d_shut: '🔒 关闭盖板', btn_spec: '📋 查看全部机型参数表',
+eq_hud_suffix: '主要参数', v3d_btn: '3D 查看', v3d_label: '3D 模型', v3d_hint: '👆 拖动旋转，双指缩放', v3d_reset: '↺ 恢复视角', v3d_close: '✕ 关闭', v3d_open: '🔓 打开盖板', v3d_dim: '📏 尺寸', v3d_shut: '🔒 关闭盖板', btn_spec: '📋 查看全部机型参数表',
 contact_title: '公司信息 · 交通指南', c_tel: '产品咨询 · 售后', c_tel_v: '产品咨询 +82-42-602-8021<br>售后 +82-42-602-8018',
 c_web: '官网', c_main: '总机 · 传真', c_biz: '业务领域', c_biz_v: '高压均质机 · HPP · CIP/WIP<br>高温高压设备设计制造',
 loc_hq: '总部 · 第一工厂', loc_p2: '第二工厂', loc_p3: '第三工厂 · 技术研究所',
@@ -1937,7 +1944,7 @@ window.addEventListener('offline', checkOnlineStatus);
 언어 전환
 ========================================================= */
 function setLanguage(lang) {
-currentLang = lang;
+currentLang = lang; setTimeout(() => window.refreshDims3D && window.refreshDims3D(), 0);
 document.documentElement.lang = lang;
 try { localStorage.setItem('dsp_kiosk_lang', lang); } catch (e) {}
 document.title = T3('Nano Disperser — 초고압 분산기 키오스크 | ㈜일신오토클레이브', 'Nano Disperser — High Pressure Homogenizer | ILSHINAUTOCLAVE', 'Nano Disperser — 超高压纳米分散机 | 日新高压釜');
