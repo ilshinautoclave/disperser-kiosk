@@ -29,7 +29,7 @@ function init() {
   holder = document.getElementById('v3dCanvas');
   renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-  renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.05;
+  renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 0.9;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   holder.appendChild(renderer.domElement);
@@ -40,8 +40,8 @@ function init() {
     t.mapping = THREE.EquirectangularReflectionMapping;
     scene.environment = pm.fromEquirectangular(t).texture; t.dispose();
   });
-  scene.environmentIntensity = 0.9;
-  key = new THREE.DirectionalLight(0xffffff, 2.2);
+  scene.environmentIntensity = 0.75;
+  key = new THREE.DirectionalLight(0xffffff, 1.7);
   key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.radius = 4;
   scene.add(key); scene.add(key.target);
   const fill = new THREE.DirectionalLight(0xbfe6ff, 0.5); fill.position.set(-4, 2, -3); scene.add(fill);
@@ -119,7 +119,7 @@ function upgrade(m) {
     p.opacity = 0.1; p.roughness = 0.03; p.metalness = 0;
     p.envMapIntensity = 0.7; p.depthWrite = false;
   } else if (m.metalness > 0.5) {           // 스테인리스
-    p.metalness = 1.0; p.roughness = Math.min(m.roughness, 0.26) + 0.04; p.envMapIntensity = 1.15; brushed(p, 1.0);
+    p.metalness = 1.0; p.roughness = Math.max(Math.min(m.roughness, 0.26) + 0.08, 0.3); p.envMapIntensity = 0.85; p.color.multiplyScalar(0.82); brushed(p, 1.0);
   } else {                                  // 분체도장·플라스틱
     p.clearcoat = 0.35; p.clearcoatRoughness = 0.35; p.roughness = Math.max(m.roughness, 0.45); p.envMapIntensity = 0.8; brushed(p, 0.0);
   }
