@@ -9,7 +9,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-const DIMS = { NLM100: [583, 576, 435, 45], NH500: [850, 800, 1500, 600], NH8000: [3100, 1100, 2100, 2500] };
+const DIMS = { NLM100: [583, 576, 435, 45, true], NH500: [850, 800, 1500, 600], NH8000: [3100, 1100, 2100, 2500] };
 const MODELS = {
   NLM100: { url: 'assets/3d/nlm100.glb?v=8', az: 305, el: 14,
     covers: [{ node: 'MOV_COVER', pivot: [0.162, 0.110, 0], axis: [0, 0, 1], open: -103.5 }] },
@@ -153,6 +153,11 @@ function loop() {
     current.userData.pivots.forEach(p => p.pv.quaternion.setFromAxisAngle(p.axis, p.open * e));
   }
   controls.update(); composer.render();
+  if (current && current.userData.dims && current.userData.dims.visible) {   // 치수는 효과 없이 맨 위에 따로 그림
+    const ac = renderer.autoClear, tm = renderer.toneMapping; renderer.autoClear = false; renderer.toneMapping = THREE.NoToneMapping;
+    camera.layers.set(1); renderer.render(scene, camera); camera.layers.set(0);
+    renderer.autoClear = ac; renderer.toneMapping = tm;
+  }
 }
 function coverLabel() {
   const b = document.getElementById('v3dCoverBtn'); if (!b) return;
@@ -213,11 +218,11 @@ function labelSprite(text, h) {
   g.beginPath(); g.roundRect(3, 3, w - 6, c.height - 6, 18); g.fill(); g.stroke();
   g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, c.height / 2 + 2);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, transparent: true }));
   sp.scale.set(h * w / c.height, h, 1); sp.renderOrder = 10; return sp;
 }
 function dimLine(a, b, tick, L, text, grp, off) {
-  const mat = new THREE.LineBasicMaterial({ color: 0x3FD8FF, depthTest: false, transparent: true });
+  const mat = new THREE.LineBasicMaterial({ color: 0x3FD8FF, depthTest: false, depthWrite: false, transparent: true });
   const pts = [a, b, a.clone().add(tick), a.clone().sub(tick), b.clone().add(tick), b.clone().sub(tick)];
   const segs = [a, b, a.clone().add(tick), a.clone().sub(tick), b.clone().add(tick), b.clone().sub(tick)];
   const geo = new THREE.BufferGeometry().setFromPoints(segs);
@@ -228,9 +233,10 @@ function buildDims(obj, k) {
   const d = DIMS[k]; if (!d) return null;
   const s = obj.userData.size, x = s.x / 2, y = s.y / 2, z = s.z / 2, o = Math.max(s.x, s.z) * 0.06, L = Math.max(s.x, s.y, s.z) * 0.045;
   const g = new THREE.Group(), V = (a, b, c) => new THREE.Vector3(a, b, c), f = n => n.toLocaleString('en-US') + ' mm';
-  dimLine(V(-x, -y, z + o), V(x, -y, z + o), V(0, 0, o * 0.4), L, 'W ' + f(d[0]), g, V(0, -L * 0.9, o * 0.6));
-  dimLine(V(x + o, -y, -z), V(x + o, -y, z), V(o * 0.4, 0, 0), L, 'D ' + f(d[1]), g, V(o * 0.9, -L * 0.9, 0));
-  dimLine(V(x + o, -y, z + o), V(x + o, y, z + o), V(o * 0.4, 0, 0), L, 'H ' + f(d[2]), g, V(o * 0.4 + L * 2.6, 0, 0));
+  const sw = !!d[4], tx = sw ? 'D ' + f(d[1]) : 'W ' + f(d[0]), tz = sw ? 'W ' + f(d[0]) : 'D ' + f(d[1]);
+  dimLine(V(-x, -y, z + o), V(x, -y, z + o), V(0, 0, o * 0.4), L, tx, g, V(0, -L * 0.9, o * 0.6));
+  dimLine(V(x + o, -y, -z), V(x + o, -y, z), V(o * 0.4, 0, 0), L, tz, g, V(o * 0.9, -L * 0.9, 0));
+  dimLine(V(x + o, -y, z + o), V(x + o, y, z + o), V(o * 0.4, 0, 0), L, 'H ' + f(d[2]), g, V(o * 0.4 + L * 2.6, y - L * 0.8, 0));
   return g;
 }
 function refreshDims() {
@@ -238,7 +244,7 @@ function refreshDims() {
   if (!current) return;
   const k = document.getElementById('v3dName').textContent;
   if (current.userData.dims && current.userData.dimsLang !== currentLangSafe()) { current.remove(current.userData.dims); current.userData.dims = null; }
-  if (dimOn && !current.userData.dims) { current.userData.dims = buildDims(current, k); current.userData.dimsLang = currentLangSafe(); if (current.userData.dims) current.add(current.userData.dims); }
+  if (dimOn && !current.userData.dims) { current.userData.dims = buildDims(current, k); current.userData.dimsLang = currentLangSafe(); if (current.userData.dims) { current.userData.dims.traverse(o => o.layers.set(1)); current.add(current.userData.dims); } }
   if (current.userData.dims) current.userData.dims.visible = dimOn;
   const kg = document.getElementById('v3dKg'), d = DIMS[k];
   if (kg) { kg.style.display = d ? '' : 'none'; if (d) kg.textContent = '⚖ ' + ((typeof T3 === 'function') ? T3('약 ', 'Approx. ', '约 ') : '') + d[3].toLocaleString('en-US') + ' kg'; }
