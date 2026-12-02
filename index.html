@@ -508,6 +508,9 @@ html[lang="zh"] *, html[lang="zh"] *::before, html[lang="zh"] *::after { word-br
 .v3d-kg { white-space: nowrap; margin-left: 18px; padding: 6px 16px; border-radius: 999px; background: rgba(63,216,255,0.12); border: 1px solid rgba(63,216,255,0.45); color: #fff; font-size: 22px; font-weight: 800; vertical-align: middle; }
 .v3d-btn.dim.on { background: rgba(63,216,255,0.22); border-color: var(--cyan); color: #fff; }
 .v3d-btn.dim { border-color: rgba(63,216,255,0.6); color: #8DEBFF; }
+.v3d-views { position: absolute; left: 22px; bottom: 22px; display: flex; gap: 12px; z-index: 3; }
+.v3d-view { height: 64px; padding: 0 24px; border-radius: 16px; border: 1px solid rgba(63,216,255,0.6); background: rgba(4,20,40,0.82); color: #8DEBFF; font-size: 22px; font-weight: 800; cursor: pointer; backdrop-filter: blur(6px); }
+.v3d-view.on { background: var(--cyan); color: #04111f; border-color: transparent; }
 .v3d-btn.cover { border-color: rgba(63,216,255,0.6); color: #8DEBFF; }
 .v3d-btn.close { background: var(--cyan); color: #04111f; border-color: transparent; }
 .v3d-stage { position: relative; flex: 1; min-height: 0; border-radius: 26px; border: 1px solid rgba(63,216,255,0.22); overflow: hidden; background: radial-gradient(900px 520px at 50% 58%, rgba(255,255,255,0.07), transparent 70%); }
@@ -516,7 +519,7 @@ html[lang="zh"] *, html[lang="zh"] *::before, html[lang="zh"] *::after { word-br
 .v3d-status { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #8DEBFF; font-size: 26px; font-weight: 700; pointer-events: none; }
 </style>
 <script type="importmap">{"imports":{"three":"./assets/3d/three/build/three.module.min.js","three/addons/":"./assets/3d/three/examples/jsm/"}}</script>
-<script type="module" src="assets/3d/viewer.js?v=25"></script>
+<script type="module" src="assets/3d/viewer.js?v=27"></script>
 </head>
 <body>
 <div id="kiosk-scaler">
@@ -732,7 +735,7 @@ html[lang="zh"] *, html[lang="zh"] *::before, html[lang="zh"] *::after { word-br
 <button class="v3d-btn" onclick="reset3D()" data-i18n="v3d_reset">↺ 처음 각도</button>
 <button class="v3d-btn close" onclick="close3D()" data-i18n="v3d_close">✕ 닫기</button>
 </div>
-<div class="v3d-stage"><div id="v3dCanvas"></div><div class="v3d-status" id="v3dStatus"></div></div>
+<div class="v3d-stage"><div id="v3dCanvas"></div><div class="v3d-views" id="v3dViews"></div><div class="v3d-status" id="v3dStatus"></div></div>
 </div>
 </section>
 <!-- VIDEO -->

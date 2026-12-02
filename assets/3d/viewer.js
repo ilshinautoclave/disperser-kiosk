@@ -10,6 +10,12 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const DIMS = { NLM100: [583, 576, 435, 45, true], NH500: [850, 800, 1500, 600], NH8000: [3100, 1100, 2100, 2500] };
+const VIEWS = {   // 모델 좌표 기준 포인트 뷰 [대상, 카메라 오프셋, 커버 열기]
+  NH8000: [
+    { id: 'pump', ko: '🔧 고압 펌프', en: '🔧 HP pump', zh: '🔧 高压泵', t: [0.50, 1.22, 0.60], c: [0.30, 0.30, 1.05], open: true },
+    { id: 'chamber', ko: '💎 분산 챔버', en: '💎 Chamber', zh: '💎 分散腔', t: [0.44, 0.93, 0.80], c: [0.22, 0.80, 0.62], open: true },
+  ],
+};
 const MODELS = {
   NLM100: { url: 'assets/3d/nlm100.glb?v=8', az: 305, el: 14,
     covers: [{ node: 'MOV_COVER', pivot: [0.162, 0.110, 0], axis: [0, 0, 1], open: -103.5 }] },
@@ -53,7 +59,7 @@ function init() {
   controls.enableDamping = true; controls.dampingFactor = 0.08; controls.enablePan = false;
   controls.maxPolarAngle = Math.PI * 0.53;
   controls.autoRotate = true; controls.autoRotateSpeed = 0.8;
-  controls.addEventListener('start', () => { controls.autoRotate = false; idleT = performance.now(); });
+  controls.addEventListener('start', () => { controls.autoRotate = false; fly = null; idleT = performance.now(); });
   controls.addEventListener('end', () => { idleT = performance.now(); });
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
   composer = new EffectComposer(renderer, rt);
@@ -133,7 +139,7 @@ function frame(cfg, size) {
   home = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(dist);
   camera.position.copy(home); camera.near = dist / 100; camera.far = dist * 10; camera.updateProjectionMatrix();
   controls.target.set(0, 0, 0);
-  controls.minDistance = dist * 0.35; controls.maxDistance = dist * 1.6; controls.update();
+  controls.minDistance = dist * 0.12; controls.maxDistance = dist * 1.6; controls.update();
   const s = Math.max(size.x, size.z) * 0.9, L = size.length();
   key.position.set(L * 0.8, L * 1.6, L * 0.9);
   key.target.position.set(0, -size.y / 2, 0);
@@ -152,7 +158,7 @@ function loop() {
     const e = coverT < 0.5 ? 4 * coverT ** 3 : 1 - Math.pow(-2 * coverT + 2, 3) / 2;
     current.userData.pivots.forEach(p => p.pv.quaternion.setFromAxisAngle(p.axis, p.open * e));
   }
-  controls.update(); composer.render();
+  stepFly(); controls.update(); composer.render();
   if (current && current.userData.dims && current.userData.dims.visible) {   // 치수는 효과 없이 맨 위에 따로 그림
     const ac = renderer.autoClear, tm = renderer.toneMapping; renderer.autoClear = false; renderer.toneMapping = THREE.NoToneMapping;
     camera.layers.set(1); renderer.render(scene, camera); camera.layers.set(0);
@@ -178,7 +184,7 @@ window.open3D = function (k) {
   resize();
   if (current) { scene.remove(current); current = null; }
   controls.autoRotate = true;
-  const show = (obj) => { current = obj; scene.add(obj); setCover(0, true); frame(cfg, obj.userData.size); setStatus(''); refreshDims();
+  const show = (obj) => { current = obj; scene.add(obj); setCover(0, true); frame(cfg, obj.userData.size); setStatus(''); refreshDims(); renderViews(k);
     document.getElementById('v3dCoverBtn').style.display = obj.userData.pivots.length ? '' : 'none'; };
   if (cache[k]) show(cache[k]);
   else {
@@ -202,7 +208,7 @@ window.open3D = function (k) {
         return { pv, axis: new THREE.Vector3().fromArray(cv.axis).normalize(), open: THREE.MathUtils.degToRad(cv.open) };
       }).filter(Boolean);
       const sh = contactDisc(Math.max(s.x, s.z) * 1.4); sh.position.y = -s.y / 2 + 0.001; grp.add(sh);
-      grp.userData.size = s; cache[k] = grp;
+      grp.userData.size = s; grp.userData.center = c.clone(); cache[k] = grp;
       if (document.getElementById('v3dName').textContent === k) show(grp);
     }, undefined, (e) => { console.error('3D', e); setStatus((typeof T3 === 'function') ? T3('3D 모델을 불러오지 못했습니다', 'Could not load the 3D model', '无法加载3D模型') : 'Error'); });
   }
@@ -251,7 +257,30 @@ function refreshDims() {
 }
 function currentLangSafe() { try { return currentLang; } catch (e) { return 'ko'; } }
 window.toggleDims3D = function () { dimOn = !dimOn; refreshDims(); };
+// ---------- 포인트 뷰 ----------
+let fly = null;
+function renderViews(k) {
+  const box = document.getElementById('v3dViews'); if (!box) return;
+  const vs = VIEWS[k] || [], L = currentLangSafe();
+  box.innerHTML = vs.map((v, i) => `<button class="v3d-view" onclick="view3D(${i})">${v[L] || v.ko}</button>`).join('');
+  box.style.display = vs.length ? '' : 'none';
+}
+window.view3D = function (i) {
+  const k = document.getElementById('v3dName').textContent, v = (VIEWS[k] || [])[i]; if (!v || !current) return;
+  const off = current.userData.center, T = new THREE.Vector3(...v.t).sub(off), P = T.clone().add(new THREE.Vector3(...v.c));
+  controls.autoRotate = false; idleT = performance.now() + 60000;
+  fly = { t0: performance.now(), p0: camera.position.clone(), q0: controls.target.clone(), p1: P, q1: T };
+  if (v.open !== undefined) setCover(v.open ? 1 : 0);
+  document.querySelectorAll('.v3d-view').forEach((b, j) => b.classList.toggle('on', j === i));
+};
+function stepFly() {
+  if (!fly) return;
+  const u = Math.min((performance.now() - fly.t0) / 1400, 1), e = u < 0.5 ? 4 * u ** 3 : 1 - Math.pow(-2 * u + 2, 3) / 2;
+  camera.position.lerpVectors(fly.p0, fly.p1, e); controls.target.lerpVectors(fly.q0, fly.q1, e);
+  if (u >= 1) fly = null;
+}
 window.reset3D = function () {
+  document.querySelectorAll('.v3d-view').forEach(b => b.classList.remove('on')); fly = null;
   setCover(0);
   if (!home) return; camera.position.copy(home); controls.target.set(0, 0, 0); controls.autoRotate = true; controls.update();
 };
@@ -259,4 +288,4 @@ window.close3D = function () {
   document.getElementById('viewer3d').classList.remove('show');
   cancelAnimationFrame(raf);
 };
-window.refreshDims3D = refreshDims;
+window.refreshDims3D = () => { refreshDims(); try { renderViews(document.getElementById('v3dName').textContent); } catch (e) {} };
