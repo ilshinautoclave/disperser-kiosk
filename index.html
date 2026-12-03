@@ -264,6 +264,8 @@ input[type=range]::-moz-range-thumb { width: 42px; height: 42px; border-radius: 
 .cmp-head small { display: block; font-size: 17px; color: var(--white-muted); font-weight: 700; }
 .cmp-svg { margin: 16px 0 10px; border-radius: 18px; background: #041024; border: 1px solid var(--border); flex: 1; min-height: 200px; display: flex; align-items: center; justify-content: center; padding: 10px; }
 .cmp-svg svg { height: 100%; width: auto; }
+.cmp-svg { padding: 0; overflow: hidden; position: relative; min-height: 260px; }
+.ch-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .cmp-list { display: flex; flex-direction: column; gap: 10px; }
 .cmp-item { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-radius: 14px; background: rgba(255,255,255,0.03); }
 .cmp-item .b { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 19px; }
@@ -1215,13 +1217,411 @@ const ZH = {
 };
 const T3 = (ko, en, zh) => currentLang === 'en' ? en : currentLang === 'zh' ? zh : ko;
 /* =========================================================
+FX — 고품질 캔버스 그래픽 공용 모듈 (스프라이트 캐시 · 금속 · 유리 · 발광)
+========================================================= */
+const FX = (() => {
+const FONT = '"Pretendard Variable", Pretendard, "Noto Sans SC", sans-serif';
+const TAU = Math.PI * 2;
+function kScale() {
+const el = document.getElementById('kiosk-scaler');
+const m = el && /scale\(([\d.]+)\)/.exec(el.style.transform || '');
+return m ? +m[1] : 1;
+}
+let _dpr = 1, _dprT = 0;
+function dpr() {
+const n = performance.now();
+if (n - _dprT > 1000) { _dprT = n; _dpr = Math.min(2.5, Math.max(1.25, (window.devicePixelRatio || 1) * kScale())); }
+return _dpr;
+}
+function fit(cv) {
+const w = cv.parentElement.clientWidth, h = cv.parentElement.clientHeight;
+if (!w || !h) return [0, 0, null];
+const d = dpr(), bw = Math.round(w * d), bh = Math.round(h * d);
+if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+const ctx = cv.getContext('2d');
+ctx.setTransform(bw / w, 0, 0, bh / h, 0, 0);
+ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.shadowBlur = 0; ctx.setLineDash([]);
+return [w, h, ctx];
+}
+function rr(ctx, x, y, w, h, r) {
+r = Math.max(0, Math.min(r, w / 2, h / 2));
+ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+// ---------- 구체 스프라이트 ----------
+const PAL = {
+in: ['#FFE0D2', '#EC7552', '#7E2413'],
+out: ['#F0FAFF', '#58B4FF', '#123C88'],
+hot: ['#FFFFFF', '#FFC27A', '#B4501A']
+};
+const cache = new Map();
+function makeSphere(pal, r, d) {
+const s = Math.ceil((r * 2 + 4) * d), c = document.createElement('canvas'); c.width = c.height = s;
+const g = c.getContext('2d'); g.scale(d, d); const o = s / d / 2;
+const [hi, mid, edge] = PAL[pal];
+const gr = g.createRadialGradient(o - r * 0.35, o - r * 0.4, r * 0.05, o, o, r);
+gr.addColorStop(0, hi); gr.addColorStop(0.38, mid); gr.addColorStop(0.92, edge); gr.addColorStop(1, edge);
+g.fillStyle = gr; g.beginPath(); g.arc(o, o, r, 0, TAU); g.fill();
+const rim = g.createRadialGradient(o + r * 0.2, o + r * 0.25, r * 0.55, o, o, r);
+rim.addColorStop(0, 'rgba(255,255,255,0)'); rim.addColorStop(1, pal === 'in' ? 'rgba(255,170,140,0.35)' : 'rgba(150,215,255,0.45)');
+g.fillStyle = rim; g.beginPath(); g.arc(o, o, r, 0, TAU); g.fill();
+if (r > 2.2) { g.fillStyle = 'rgba(255,255,255,0.85)'; g.beginPath(); g.ellipse(o - r * 0.36, o - r * 0.4, r * 0.24, r * 0.15, -0.6, 0, TAU); g.fill(); }
+return c;
+}
+function sphere(ctx, x, y, r, pal = 'in', alpha = 1) {
+if (r <= 0.3 || alpha <= 0.01) return;
+const d = dpr(), rq = Math.max(0.5, Math.round(r * 2) / 2), key = pal + rq + '|' + d;
+let c = cache.get(key); if (!c) { c = makeSphere(pal, rq, d); cache.set(key, c); }
+const s = c.width / d;
+if (alpha < 1) ctx.globalAlpha = alpha;
+ctx.drawImage(c, x - s / 2, y - s / 2, s, s);
+if (alpha < 1) ctx.globalAlpha = 1;
+}
+// 뭉친 입자 (작은 구체 여러 개)
+const layouts = new Map();
+function layout(seed) {
+const k = Math.floor(seed) % 997;
+if (layouts.has(k)) return layouts.get(k);
+const R = rng(k * 31 + 7), L = [];
+const n = 8 + Math.floor(R() * 3);
+for (let i = 0; i < n; i++) { const a = R() * TAU, dd = i === 0 ? 0 : 0.25 + R() * 0.38; L.push([Math.cos(a) * dd, Math.sin(a) * dd, 0.3 + R() * 0.2]); }
+layouts.set(k, L); return L;
+}
+function cluster(ctx, x, y, r, seed, pal = 'in', rot = 0, alpha = 1) {
+const L = layout(seed), c = Math.cos(rot), s = Math.sin(rot);
+// 접촉 그림자
+ctx.save(); ctx.globalAlpha = 0.45 * alpha;
+const sh = ctx.createRadialGradient(x, y + r * 0.15, 0, x, y + r * 0.15, r * 1.05);
+sh.addColorStop(0, 'rgba(0,0,0,0.65)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
+ctx.fillStyle = sh; ctx.fillRect(x - r * 1.1, y - r, r * 2.2, r * 2.3); ctx.restore();
+const P = L.map(([a, b, rr0]) => [x + (a * c - b * s) * r, y + (a * s + b * c) * r, rr0 * r]).sort((p, q) => p[1] - q[1]);
+P.forEach(([px, py, pr]) => sphere(ctx, px, py, pr, pal, alpha));
+}
+// 버블 (유리 같은 기포)
+function makeBubble(r, d) {
+const s = Math.ceil((r * 2 + 4) * d), c = document.createElement('canvas'); c.width = c.height = s;
+const g = c.getContext('2d'); g.scale(d, d); const o = s / d / 2;
+const gr = g.createRadialGradient(o, o, r * 0.55, o, o, r);
+gr.addColorStop(0, 'rgba(170,225,255,0.05)'); gr.addColorStop(0.8, 'rgba(190,235,255,0.25)'); gr.addColorStop(1, 'rgba(235,250,255,0.9)');
+g.fillStyle = gr; g.beginPath(); g.arc(o, o, r, 0, TAU); g.fill();
+g.fillStyle = 'rgba(255,255,255,0.9)'; g.beginPath(); g.ellipse(o - r * 0.38, o - r * 0.42, r * 0.22, r * 0.12, -0.7, 0, TAU); g.fill();
+g.fillStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.arc(o + r * 0.42, o + r * 0.38, r * 0.08, 0, TAU); g.fill();
+return c;
+}
+function bubble(ctx, x, y, r, alpha = 1) {
+if (r < 0.6) return;
+const d = dpr(), rq = Math.round(r * 2) / 2, key = 'bub' + rq + '|' + d;
+let c = cache.get(key); if (!c) { c = makeBubble(rq, d); cache.set(key, c); }
+const s = c.width / d; ctx.globalAlpha = alpha; ctx.drawImage(c, x - s / 2, y - s / 2, s, s); ctx.globalAlpha = 1;
+}
+// ---------- 발광 · 충격파 ----------
+function glow(ctx, x, y, r, rgb, a) {
+if (a <= 0.005 || r <= 0) return;
+ctx.save(); ctx.globalCompositeOperation = 'lighter';
+const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(0.35, `rgba(${rgb},${a * 0.4})`); g.addColorStop(1, `rgba(${rgb},0)`);
+ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2); ctx.restore();
+}
+function ring(ctx, x, y, r, rgb, a, lw = 2) {
+if (a <= 0.01) return;
+ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = `rgba(${rgb},${a})`; ctx.lineWidth = lw;
+ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke(); ctx.restore();
+}
+function trail(ctx, pts, rgb, w, a = 0.8) {
+if (pts.length < 2) return;
+ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+for (let i = 1; i < pts.length; i++) {
+const k = i / (pts.length - 1);
+ctx.strokeStyle = `rgba(${rgb},${a * k * k})`; ctx.lineWidth = w * (0.35 + 0.65 * k);
+ctx.beginPath(); ctx.moveTo(pts[i - 1][0], pts[i - 1][1]); ctx.lineTo(pts[i][0], pts[i][1]); ctx.stroke();
+}
+ctx.restore();
+}
+// ---------- 금속 ----------
+let brushC = null;
+function brushPattern(ctx) {
+if (!brushC) {
+brushC = document.createElement('canvas'); brushC.width = 512; brushC.height = 160;
+const g = brushC.getContext('2d'), R = rng(3);
+g.fillStyle = '#808080'; g.fillRect(0, 0, 512, 160);
+for (let i = 0; i < 1400; i++) {
+const y = R() * 160, x = R() * 512, l = 30 + R() * 300, v = (70 + R() * 120) | 0;
+g.strokeStyle = `rgba(${v},${v},${v},${0.18 + R() * 0.3})`; g.lineWidth = 0.5 + R() * 0.9;
+g.beginPath(); g.moveTo(x, y); g.lineTo(x + l, y + (R() - 0.5) * 0.8); g.stroke();
+}
+}
+return ctx.createPattern(brushC, 'repeat');
+}
+function brushOver(ctx, x, y, w, h, a = 0.45) {
+ctx.save(); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = a; ctx.fillStyle = brushPattern(ctx); ctx.fillRect(x, y, w, h); ctx.restore();
+}
+function bolt(ctx, x, y, r) {
+const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+g.addColorStop(0, '#FFFFFF'); g.addColorStop(0.45, '#B9C4D3'); g.addColorStop(1, '#4D586A');
+ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 0.8; ctx.stroke();
+ctx.fillStyle = 'rgba(20,28,40,0.85)'; ctx.beginPath();
+for (let i = 0; i < 6; i++) { const a = i * TAU / 6 + 0.3; ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r * 0.45, y + Math.sin(a) * r * 0.45); }
+ctx.closePath(); ctx.fill();
+}
+function steelBlock(ctx, x, y, w, h, r, o = {}) {
+ctx.save();
+if (o.glow) { ctx.shadowColor = o.glow; ctx.shadowBlur = o.glowBlur || 30; }
+else { ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 26; ctx.shadowOffsetY = 12; }
+rr(ctx, x, y, w, h, r); ctx.fillStyle = '#8E9BAF'; ctx.fill(); ctx.restore();
+ctx.save(); rr(ctx, x, y, w, h, r); ctx.clip();
+const g = ctx.createLinearGradient(x, y, x + w * 0.3, y + h);
+g.addColorStop(0, '#D6DEE8'); g.addColorStop(0.22, '#98A5B7'); g.addColorStop(0.5, '#B2BDCB'); g.addColorStop(0.78, '#7A879B'); g.addColorStop(1, '#556275');
+ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+brushOver(ctx, x, y, w, h, 0.5);
+const s = ctx.createLinearGradient(x, y, x + w, y + h);
+s.addColorStop(0.28, 'rgba(255,255,255,0)'); s.addColorStop(0.4, 'rgba(255,255,255,0.16)'); s.addColorStop(0.47, 'rgba(255,255,255,0)');
+ctx.fillStyle = s; ctx.fillRect(x, y, w, h);
+ctx.restore();
+ctx.save();
+rr(ctx, x + 1.5, y + 1.5, w - 3, h - 3, Math.max(0, r - 1.5));
+const bv = ctx.createLinearGradient(x, y, x + w, y + h);
+bv.addColorStop(0, 'rgba(255,255,255,0.95)'); bv.addColorStop(0.45, 'rgba(255,255,255,0.15)'); bv.addColorStop(1, 'rgba(0,0,0,0.5)');
+ctx.strokeStyle = bv; ctx.lineWidth = 2.4; ctx.stroke();
+rr(ctx, x, y, w, h, r); ctx.strokeStyle = 'rgba(8,16,30,0.75)'; ctx.lineWidth = 1.2; ctx.stroke();
+ctx.restore();
+if (o.bolts !== false) {
+const b = Math.max(3, Math.min(w, h) * 0.045), m = b * 2.4;
+[[x + m, y + m], [x + w - m, y + m], [x + m, y + h - m], [x + w - m, y + h - m]].forEach(([bx, by]) => bolt(ctx, bx, by, b));
+}
+}
+// 금속 띠 (관 벽 · 피팅) — vertical=true 이면 좌우 방향 음영
+function steelStrip(ctx, x, y, w, h, vertical = false) {
+const g = vertical ? ctx.createLinearGradient(x, 0, x + w, 0) : ctx.createLinearGradient(0, y, 0, y + h);
+g.addColorStop(0, '#4E5A6D'); g.addColorStop(0.3, '#D9E1EB'); g.addColorStop(0.55, '#9FAABC'); g.addColorStop(1, '#465163');
+ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+brushOver(ctx, x, y, w, h, 0.35);
+ctx.strokeStyle = 'rgba(6,14,26,0.6)'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+}
+// 육각 피팅 (관 연결부)
+function fitting(ctx, x, y, w, h, vertical = false) {
+ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
+rr(ctx, x, y, w, h, Math.min(w, h) * 0.18); ctx.fillStyle = '#8F9BAE'; ctx.fill(); ctx.restore();
+ctx.save(); rr(ctx, x, y, w, h, Math.min(w, h) * 0.18); ctx.clip(); steelStrip(ctx, x, y, w, h, !vertical);
+ctx.fillStyle = 'rgba(10,20,34,0.25)';
+if (vertical) { ctx.fillRect(x, y + h * 0.33, w, 1); ctx.fillRect(x, y + h * 0.66, w, 1); }
+else { ctx.fillRect(x + w * 0.33, y, 1, h); ctx.fillRect(x + w * 0.66, y, 1, h); }
+ctx.restore();
+}
+// ---------- 배경 · 라벨 ----------
+function backdrop(ctx, W, H, step = 32) {
+const bg = ctx.createRadialGradient(W * 0.5, H * 0.45, 0, W * 0.5, H * 0.5, Math.max(W, H) * 0.75);
+bg.addColorStop(0, '#0A1C38'); bg.addColorStop(1, '#030B19');
+ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+ctx.strokeStyle = 'rgba(120,180,255,0.045)'; ctx.lineWidth = 1; ctx.beginPath();
+for (let x = (W % step) / 2; x < W; x += step) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); }
+for (let y = (H % step) / 2; y < H; y += step) { ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); }
+ctx.stroke();
+}
+function label(ctx, text, x, y, o = {}) {
+const fs = o.size || 18; ctx.save();
+ctx.font = `${o.weight || 800} ${fs}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+const tw = ctx.measureText(text).width, pw = tw + fs * 1.3, ph = fs * 1.75;
+if (o.bg !== false) {
+rr(ctx, x - pw / 2, y - ph / 2, pw, ph, ph / 2);
+ctx.fillStyle = o.bg || 'rgba(4,16,34,0.82)'; ctx.fill();
+ctx.strokeStyle = o.border || 'rgba(141,235,255,0.45)'; ctx.lineWidth = 1.2; ctx.stroke();
+}
+if (o.shadow) { ctx.shadowColor = o.shadow; ctx.shadowBlur = 14; }
+ctx.fillStyle = o.color || '#fff'; ctx.fillText(text, x, y + 0.5); ctx.restore();
+}
+const lerp = (a, b, k) => a + (b - a) * k;
+const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+const easeIn = (x) => Math.pow(Math.min(1, Math.max(0, x)), 2);
+return { FONT, TAU, fit, rr, sphere, cluster, bubble, glow, ring, trail, bolt, steelBlock, steelStrip, fitting, brushOver, backdrop, label, lerp, ease, easeIn };
+})();
+/* =========================================================
+인터랙션 챔버 장면 — 시뮬레이터 · 챔버 타입 카드 공용
+getState() => { p: 0~1500, kind: 'z'|'y', compact: bool }
+========================================================= */
+function ChamberScene(cv, getState) {
+let W = 0, H = 0, ins = [], outs = [], bursts = [], d = 1, spawnT = 0, lastT = 0, kind0 = null, flowA = 0, flowB = 0;
+const SR = rng(11);
+const streaks = Array.from({ length: 54 }, () => ({ u: SR(), v: SR(), l: 0.03 + SR() * 0.08, s: 0.55 + SR() * 0.9 }));
+const clear = () => { ins = []; outs = []; bursts = []; };
+function geo(st) {
+const c = !!st.compact;
+const yc = H * (c ? 0.57 : 0.56), ph = H * (c ? 0.42 : 0.44);
+const xa = W * (c ? 0.28 : 0.33), xb = W * (c ? 0.72 : 0.63);
+return { c, yc, ph, xa, xb, top: yc - ph / 2, bot: yc + ph / 2, cw: Math.max(10, ph * 0.1), wall: Math.max(7, ph * 0.06),
+R0: Math.max(6, ph * 0.062), bTop: yc - ph * 0.7, bH: ph * 1.4, sx: W / 980, sy: H / 545 };
+}
+function pathPts(g, kind, br) {
+const L = g.xb - g.xa;
+if (kind === 'z') { const off = g.ph * 0.22, x1 = g.xa + L * 0.5; return [[g.xa, g.yc - off], [x1, g.yc - off], [x1, g.yc + off], [g.xb, g.yc + off]]; }
+const off = g.ph * 0.27, x1 = g.xa + L * 0.4, sg = br ? 1 : -1;
+return [[g.xa, g.yc], [x1, g.yc], [x1, g.yc + sg * off], [g.xb, g.yc + sg * off]];
+}
+const seg = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+function pathLen(p) { let l = 0; for (let i = 1; i < p.length; i++) l += seg(p[i - 1], p[i]); return l; }
+function posAt(p, s) {
+for (let i = 1; i < p.length; i++) { const l = seg(p[i - 1], p[i]); if (s <= l) return [p[i - 1][0] + (p[i][0] - p[i - 1][0]) * s / l, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * s / l]; s -= l; }
+return p[p.length - 1];
+}
+function pipeRun(ctx, x0, x1, g, pos, out, pN) {
+if (x1 - x0 < 2) return;
+const fg = ctx.createLinearGradient(0, g.top, 0, g.bot);
+fg.addColorStop(0, 'rgba(4,18,40,1)'); fg.addColorStop(0.2, out ? 'rgba(14,64,128,1)' : 'rgba(18,58,104,1)');
+fg.addColorStop(0.5, out ? 'rgba(26,98,176,1)' : 'rgba(30,86,140,1)'); fg.addColorStop(0.8, out ? 'rgba(14,64,128,1)' : 'rgba(18,58,104,1)'); fg.addColorStop(1, 'rgba(4,18,40,1)');
+ctx.fillStyle = fg; ctx.fillRect(x0, g.top, x1 - x0, g.ph);
+ctx.save(); ctx.beginPath(); ctx.rect(x0, g.top, x1 - x0, g.ph); ctx.clip(); ctx.lineCap = 'round';
+const span = x1 - x0;
+streaks.forEach(s => {
+const prof = 1 - Math.pow((s.v - 0.5) * 2, 2) * 0.75;
+const len = s.l * W * (0.35 + 0.9 * pN) * (out ? 1.3 : 1);
+const x = x0 + ((s.u * (span + len) + pos * s.s * prof) % (span + len)) - len;
+const y = g.top + g.ph * (0.07 + 0.86 * s.v);
+ctx.strokeStyle = `rgba(${out ? '150,215,255' : '150,200,240'},${(0.08 + 0.22 * pN) * prof})`; ctx.lineWidth = out ? 1.6 : 1.3;
+ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + len, y); ctx.stroke();
+});
+// 관 안쪽 그림자
+const sh = ctx.createLinearGradient(0, g.top, 0, g.bot);
+sh.addColorStop(0, 'rgba(0,0,0,0.45)'); sh.addColorStop(0.12, 'rgba(0,0,0,0)'); sh.addColorStop(0.88, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.5)');
+ctx.fillStyle = sh; ctx.fillRect(x0, g.top, span, g.ph);
+ctx.restore();
+FX.steelStrip(ctx, x0, g.top - g.wall, span, g.wall); FX.steelStrip(ctx, x0, g.bot, span, g.wall);
+}
+function droplet(ctx, x, y, r, t, seed) {
+const w = Math.sin(t / 170 + seed) * 0.07;
+ctx.save(); ctx.translate(x, y); ctx.scale(1 + w, 1 - w); FX.sphere(ctx, 0, 0, r, 'in'); ctx.restore();
+}
+function frame(t) {
+const [w, h, ctx] = FX.fit(cv); if (!w) return;
+if (w !== W || h !== H) { W = w; H = h; clear(); }
+const st = getState(); if (st.kind !== kind0) { kind0 = st.kind; clear(); }
+const f = Math.min(3, lastT ? (t - lastT) / 16.67 : 1); lastT = t;
+const g = geo(st), kind = st.kind, isZ = kind === 'z', R0 = g.R0;
+const pN = st.p / 1500; d += (Math.pow(pN, 0.8) - d) * 0.06 * f;
+const speedIn = st.p > 0 ? (1.3 + 1.2 * pN) * g.sx : 0;
+flowA += speedIn * f; flowB += speedIn * 2.2 * f;
+const branches = isZ ? [0] : [0, 1];
+FX.backdrop(ctx, W, H, g.c ? 26 : 32);
+pipeRun(ctx, 0, g.xa, g, flowA, false, pN);
+pipeRun(ctx, g.xb, W, g, flowB, true, pN);
+// 입자 생성 · 투입관 이동
+if (speedIn > 0) { spawnT += speedIn * f; if (spawnT > 22 * g.sx) { spawnT = 0; if (ins.length < 40) ins.push({ x: -20, y: g.top + R0 + Math.random() * (g.ph - R0 * 2), br: Math.random() < 0.5 ? 0 : 1, seed: Math.random() * 1000 }); } }
+for (const p of ins) {
+if (p.s !== undefined) continue;
+p.x += speedIn * f;
+const ty = pathPts(g, kind, p.br)[0][1];
+if (p.x > g.xa - 170 * g.sx && speedIn > 0) p.y += (ty - p.y) * 0.07 * f;
+if (isZ) FX.cluster(ctx, p.x, p.y, R0, p.seed, 'in', t / 1500 + p.seed);
+else droplet(ctx, p.x, p.y, R0 * 0.9, t, p.seed);
+if (p.x >= g.xa) { p.s = 0; p.tr = []; }
+}
+// 챔버 블록
+const bx = g.xa - 4, bw = g.xb - g.xa + 8;
+FX.steelBlock(ctx, bx, g.bTop, bw, g.bH, 16 * Math.min(1, g.sx + 0.2));
+// 판 홈 (엔그레이빙)
+ctx.strokeStyle = 'rgba(40,52,70,0.35)'; ctx.lineWidth = 1;
+ctx.strokeRect(bx + bw * 0.06, g.bTop + g.bH * 0.06, bw * 0.88, g.bH * 0.88);
+// 연결 피팅
+const fw = Math.max(10, 16 * g.sx), fh = g.ph + g.wall * 2 + 10;
+FX.fitting(ctx, g.xa - fw - 2, g.yc - fh / 2, fw, fh, true);
+FX.fitting(ctx, g.xb + 2, g.yc - fh / 2, fw, fh, true);
+// 채널 (가공 홈)
+const trace = (br, dx = 0, dy = 0) => { const pts = pathPts(g, kind, br); ctx.beginPath(); pts.forEach((q, i) => ctx[i ? 'lineTo' : 'moveTo'](q[0] + dx, q[1] + dy)); };
+ctx.lineJoin = 'miter'; ctx.lineCap = 'butt';
+branches.forEach(br => { trace(br, 1.2, 1.6); ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = g.cw + 7; ctx.stroke(); });
+branches.forEach(br => { trace(br); ctx.strokeStyle = '#1B2433'; ctx.lineWidth = g.cw + 6; ctx.stroke(); });
+branches.forEach(br => { trace(br); ctx.strokeStyle = '#030A16'; ctx.lineWidth = g.cw; ctx.stroke(); });
+// 유체 코어 (압력에 비례해 빛남)
+ctx.save(); ctx.globalCompositeOperation = 'lighter';
+branches.forEach(br => { trace(br); ctx.strokeStyle = `rgba(80,170,255,${0.12 + 0.4 * pN})`; ctx.lineWidth = g.cw * 0.7; ctx.shadowColor = '#5BC8FF'; ctx.shadowBlur = 16 * pN; ctx.stroke(); });
+ctx.shadowBlur = 0;
+if (pN > 0) branches.forEach(br => {
+trace(br); ctx.setLineDash([g.cw * 0.9, g.cw * 1.4]); ctx.lineDashOffset = -flowB * 1.4;
+ctx.strokeStyle = `rgba(225,248,255,${0.75 * pN})`; ctx.lineWidth = Math.max(1.5, g.cw * 0.2); ctx.lineCap = 'round'; ctx.stroke(); ctx.setLineDash([]);
+});
+ctx.restore();
+// 충돌 · 전단 지점
+const pul = 0.75 + 0.25 * Math.sin(t / 140);
+{ const p0 = pathPts(g, kind, 0);
+const hot = isZ ? [p0[1], p0[2]] : [[p0[1][0] + g.cw * 0.4, g.yc]];
+hot.forEach(([hx, hy]) => { FX.glow(ctx, hx, hy, g.cw * (1.6 + 1.6 * pN), '120,205,255', 0.38 * pN * pul); FX.glow(ctx, hx, hy, g.cw * 0.7, '255,235,210', 0.45 * pN * pul); }); }
+// 출구 제트
+if (pN > 0) branches.forEach(br => {
+const ey = pathPts(g, kind, br)[3][1], L = (g.c ? 150 : 250) * pN * g.sx, sp = (g.c ? 30 : 50) * pN * g.sy;
+ctx.save(); ctx.globalCompositeOperation = 'lighter';
+const jg = ctx.createLinearGradient(g.xb, 0, g.xb + L, 0);
+jg.addColorStop(0, `rgba(130,210,255,${0.5 * pN})`); jg.addColorStop(1, 'rgba(130,210,255,0)');
+ctx.fillStyle = jg; ctx.beginPath(); ctx.moveTo(g.xb, ey - g.cw * 0.45); ctx.lineTo(g.xb + L, ey - sp); ctx.lineTo(g.xb + L, ey + sp); ctx.lineTo(g.xb, ey + g.cw * 0.45); ctx.fill();
+ctx.restore();
+});
+// 채널 속 입자
+for (let i = ins.length - 1; i >= 0; i--) {
+const p = ins[i]; if (p.s === undefined) continue;
+let pts = pathPts(g, kind, p.br); const len = pathLen(pts), c1 = seg(pts[0], pts[1]), c2 = c1 + seg(pts[1], pts[2]);
+const s0 = p.s; p.s += speedIn * 3.2 * f;
+if (isZ) {
+if (s0 < c1 && p.s >= c1) bursts.push({ x: pts[1][0], y: pts[1][1], a: 1, r: R0 * 0.7 });
+if (s0 < c2 && p.s >= c2) bursts.push({ x: pts[2][0], y: pts[2][1], a: 1, r: R0 * 0.6 });
+} else if (!p.split && p.s >= c1) {
+p.split = true; p.br = 0; pts = pathPts(g, kind, 0);
+ins.push({ x: p.x, y: p.y, s: p.s, br: 1, split: true, seed: p.seed + 500, tr: p.tr.slice() });
+bursts.push({ x: pts[1][0] + g.cw * 0.4, y: g.yc, a: 1, r: R0 });
+}
+if (p.s >= len) {
+const ey = pts[3][1];
+const k = Math.round(1 + (p.split ? 4 : 7) * d), rOut = R0 * (p.split ? 0.8 : 1) * (1 - 0.8 * d);
+for (let j = 0; j < k; j++) outs.push({ x: g.xb + Math.random() * 6, y: ey + (Math.random() - 0.5) * 8, vx: 1.2 * g.sx + speedIn * (0.8 + Math.random() * 0.6), vy: (Math.random() - 0.5) * (1.2 + 1.8 * pN) * g.sy, r: Math.max(2, rOut * (1 + (Math.random() - 0.5) * 1.1 * (1 - d))), seed: p.seed + j, cl: d < 0.35, pal: d < 0.2 ? 'in' : 'out', ph: Math.random() * 6.28 });
+ins.splice(i, 1); continue;
+}
+const [x, y] = posAt(pts, p.s);
+p.tr.push([x, y]); if (p.tr.length > 8) p.tr.shift();
+const mix = Math.min(1, p.s / len), hotC = mix < 0.55;
+FX.trail(ctx, p.tr, hotC ? '255,150,120' : '130,210,255', R0 * 0.75, 0.7);
+FX.sphere(ctx, x, y, FX.lerp(R0 * 0.62, R0 * 0.38, mix) * (p.split ? 0.85 : 1), hotC ? 'in' : 'out');
+}
+// 배출 입자
+for (let i = outs.length - 1; i >= 0; i--) {
+const o = outs[i];
+if (speedIn > 0) { o.x += o.vx * f; o.y += o.vy * f + Math.sin(t / 260 + o.ph) * 0.12; o.vy *= Math.pow(0.985, f); }
+if (o.y < g.top + o.r) { o.y = g.top + o.r; o.vy *= -0.5; }
+if (o.y > g.bot - o.r) { o.y = g.bot - o.r; o.vy *= -0.5; }
+if (o.x > W + 20) { outs.splice(i, 1); continue; }
+if (o.cl && o.r > 5) FX.cluster(ctx, o.x, o.y, o.r, o.seed, o.pal, o.ph);
+else FX.sphere(ctx, o.x, o.y, o.r, o.pal);
+}
+if (outs.length > 420) outs.splice(0, outs.length - 420);
+// 충돌 섬광
+for (let i = bursts.length - 1; i >= 0; i--) {
+const b = bursts[i];
+FX.glow(ctx, b.x, b.y, b.r * (2.2 + (1 - b.a) * 3), '255,215,170', b.a * 0.9);
+FX.ring(ctx, b.x, b.y, b.r * (1 + (1 - b.a) * 3.2), '200,235,255', b.a * 0.8, 1.6);
+b.a -= 0.07 * f; if (b.a <= 0) bursts.splice(i, 1);
+}
+// 라벨
+const cx = (g.xa + g.xb) / 2;
+if (g.c) {
+FX.label(ctx, isZ ? 'Nano Chamber (Z-Type)' : 'Nano Chamber (Y-Type)', cx, g.bTop - 22 * Math.max(0.8, g.sy), { size: 17, color: isZ ? '#FFB0A0' : '#FFD98F', border: isZ ? 'rgba(255,138,138,0.6)' : 'rgba(255,205,122,0.6)' });
+FX.label(ctx, 'IN', g.xa * 0.45, g.bot + g.wall + 18, { size: 13, color: '#FFB39C', bg: false });
+FX.label(ctx, 'OUT', g.xb + (W - g.xb) * 0.55, g.bot + g.wall + 18, { size: 13, color: '#9ED4FF', bg: false });
+} else {
+FX.label(ctx, isZ ? 'Z-Type Interaction Chamber' : 'Y-Type Interaction Chamber', cx, g.bTop - 26, { size: 19, color: isZ ? '#FF9C8C' : '#FFD27F', border: isZ ? 'rgba(255,138,138,0.6)' : 'rgba(255,205,122,0.6)' });
+FX.label(ctx, T3('시료 투입', 'Feed (inlet)', '样品投入'), g.xa / 2, g.bot + g.wall + 30, { size: 18 });
+FX.label(ctx, T3('분산 배출', 'Output (dispersed)', '分散排出'), (g.xb + W) / 2, g.bot + g.wall + 30, { size: 18 });
+if (st.p === 0) {
+ctx.fillStyle = 'rgba(2,8,20,0.55)'; ctx.fillRect(0, 0, W, H);
+FX.label(ctx, T3('펌프 정지 — 압력을 올려 보세요', 'Pump stopped — raise the pressure', '泵已停止 — 请提高压力'), W / 2, g.yc, { size: 22, border: 'rgba(141,235,255,0.7)' });
+}
+}
+}
+return { frame, clear };
+}
+/* =========================================================
 렌더링
 ========================================================= */
 function renderChambers() {
 document.getElementById('chGrid').innerHTML = CH_DATA.map(c => `
 <div class="cmp-card glass good" style="border-color:${c.color}88; box-shadow:0 0 40px ${c.color}22;">
 <div class="cmp-head"><div class="ic" style="background:${c.color}2e">${c.kind === 'z' ? '⚡' : '💧'}</div><div><h4 style="color:${c.color}">${L(c.title)}</h4><small>${L(c.sub)}</small></div></div>
-<div class="cmp-svg">${chamberSVG(c.kind)}</div>
+<div class="cmp-svg"><canvas class="ch-canvas" data-kind="${c.kind}"></canvas></div>
 <div class="cmp-list">${c.items.map(i => `
 <div class="cmp-item"><div class="b" style="background:${c.color};color:#1a0a00">✓</div><div><small>${L(i.k)}</small><span>${L(i.v)}</span></div></div>`).join('')}
 </div>
@@ -1326,153 +1726,26 @@ if (seg === 'sim') requestAnimationFrame(sim.resize);
 let simPressure = 1500, simChamber = 'z';
 const sim = (() => {
 const cv = document.getElementById('simCanvas');
-const ctx = cv.getContext('2d');
-let W = 0, H = 0, ins = [], outs = [], d = 1, spawnT = 0;
-const R0 = 15;
-const geo = () => {
-const yc = H * 0.56, ph = H * 0.46;
-return { yc, ph, xa: W * 0.33, xb: W * 0.63, top: yc - ph / 2, bot: yc + ph / 2 };
-};
-// 챔버 통로 (Z: 직각으로 꺾여 내려가는 계단형 / Y: 벽에 부딪혀 위·아래 두 갈래로 분기)
-function pathPts(br) {
-const g = geo(); const L = g.xb - g.xa;
-if (simChamber === 'z') {
-const off = g.ph * 0.22, x1 = g.xa + L * 0.5;
-return [[g.xa, g.yc - off], [x1, g.yc - off], [x1, g.yc + off], [g.xb, g.yc + off]];
-}
-const off = g.ph * 0.27, x1 = g.xa + L * 0.4, sg = br ? 1 : -1;
-return [[g.xa, g.yc], [x1, g.yc], [x1, g.yc + sg * off], [g.xb, g.yc + sg * off]];
-}
-function pathLen(pts) { let l = 0; for (let i = 1; i < pts.length; i++) l += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return l; }
-function posAt(pts, d0) {
-let d = d0;
-for (let i = 1; i < pts.length; i++) {
-const a = pts[i - 1], b = pts[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-if (d <= l) return [a[0] + (b[0] - a[0]) * d / l, a[1] + (b[1] - a[1]) * d / l];
-d -= l;
-}
-return pts[pts.length - 1];
-}
-function resize() {
-const w = cv.parentElement.clientWidth, h = cv.parentElement.clientHeight;
-if (!w || !h) return;
-if (w !== W || h !== H) { W = cv.width = w; H = cv.height = h; ins = []; outs = []; }
-}
-function spawn() {
-const g = geo();
-ins.push({ x: -20, y: g.top + R0 + Math.random() * (g.ph - R0 * 2), br: Math.random() < 0.5 ? 0 : 1, seed: Math.random() * 1000 });
-}
-function drawCluster(x, y, r, seed, color) {
-const R = rng(Math.floor(seed));
-ctx.fillStyle = color;
-for (let i = 0; i < 6; i++) { const a = R() * 6.28, dd = R() * r * 0.55; ctx.beginPath(); ctx.arc(x + Math.cos(a) * dd, y + Math.sin(a) * dd, r * (0.38 + R() * 0.15), 0, 6.28); ctx.fill(); }
-}
-function draw() {
-requestAnimationFrame(draw);
+const sc = ChamberScene(cv, () => ({ p: simPressure, kind: simChamber, compact: false }));
+(function loop(t) {
+requestAnimationFrame(loop);
 if (!document.getElementById('panel-tech').classList.contains('active') || !document.getElementById('sub-sim').classList.contains('active') || document.hidden) return;
-if (!W) { resize(); if (!W) return; }
-const g = geo(); const pN = simPressure / 1500;
-const target = Math.pow(pN, 0.8);
-d += (target - d) * 0.06;
-const isZ = simChamber === 'z';
-const IN_C = '#C2553F', OUT_C = '#4A8BE0', pc = OUT_C;
-const speedIn = simPressure > 0 ? 1.3 + 1.2 * pN : 0;
-ctx.fillStyle = '#041024'; ctx.fillRect(0, 0, W, H);
-// 배관 (유체)
-const pipeG = ctx.createLinearGradient(0, g.top, 0, g.bot);
-pipeG.addColorStop(0, 'rgba(26,134,201,0.32)'); pipeG.addColorStop(1, 'rgba(26,134,201,0.18)');
-ctx.fillStyle = pipeG;
-ctx.fillRect(0, g.top, g.xa, g.ph); ctx.fillRect(g.xb, g.top, W - g.xb, g.ph);
-ctx.strokeStyle = 'rgba(141,235,255,0.45)'; ctx.lineWidth = 2;
-[[0, g.xa], [g.xb, W]].forEach(([a, b]) => { ctx.beginPath(); ctx.moveTo(a, g.top); ctx.lineTo(b, g.top); ctx.moveTo(a, g.bot); ctx.lineTo(b, g.bot); ctx.stroke(); });
-// 챔버 블록
-const bTop = g.yc - g.ph * 0.62, bH = g.ph * 1.24;
-const sg = ctx.createLinearGradient(0, bTop, 0, bTop + bH);
-sg.addColorStop(0, '#5D6F8C'); sg.addColorStop(0.5, '#9FB1CA'); sg.addColorStop(1, '#46566F');
-ctx.fillStyle = sg; roundRect(g.xa, bTop, g.xb - g.xa, bH, 18); ctx.fill();
-// 채널
-const glow = '120,190,255';
-const branches = isZ ? [0] : [0, 1];
-const trace = (br) => { const pts = pathPts(br); ctx.beginPath(); pts.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); };
-// 어두운 통로를 먼저 모두 그린 뒤 빛나는 선을 그려, 분기점이 막혀 보이지 않게 함
-branches.forEach(br => { trace(br); ctx.strokeStyle = '#041024'; ctx.lineWidth = 24; ctx.lineJoin = 'miter'; ctx.lineCap = 'butt'; ctx.stroke(); });
-branches.forEach(br => { trace(br); ctx.strokeStyle = `rgba(${glow},${0.25 + 0.7 * pN})`; ctx.lineWidth = 6; ctx.lineJoin = 'miter'; ctx.shadowColor = `rgb(${glow})`; ctx.shadowBlur = 18 * pN; ctx.stroke(); ctx.shadowBlur = 0; });
-// 충돌·전단 지점 강조
-{ const pts = pathPts(0); const hx = pts[1][0], hy = isZ ? (pts[1][1] + pts[2][1]) / 2 : g.yc;
-ctx.beginPath(); ctx.arc(hx, hy, 8 + 16 * pN, 0, 6.28); ctx.fillStyle = `rgba(${glow},${0.12 + 0.35 * pN})`; ctx.fill(); }
-// 출구 제트
-if (pN > 0) {
-branches.forEach(br => {
-const ey = pathPts(br)[3][1];
-const jg = ctx.createLinearGradient(g.xb, 0, g.xb + 240 * pN, 0);
-jg.addColorStop(0, `rgba(${glow},${0.5 * pN})`); jg.addColorStop(1, `rgba(${glow},0)`);
-ctx.fillStyle = jg; ctx.beginPath(); ctx.moveTo(g.xb, ey - 5); ctx.lineTo(g.xb + 240 * pN, ey - 46 * pN); ctx.lineTo(g.xb + 240 * pN, ey + 46 * pN); ctx.lineTo(g.xb, ey + 5); ctx.fill();
+sc.frame(t);
+})(performance.now());
+return { resize: () => {}, clear: sc.clear };
+})();
+// 챔버 타입 카드 — 같은 장면을 최대 압력으로 반복 재생
+(function () {
+const scenes = new WeakMap();
+(function loop(t) {
+requestAnimationFrame(loop);
+if (!document.getElementById('panel-tech').classList.contains('active') || !document.getElementById('sub-ch').classList.contains('active') || document.hidden) return;
+document.querySelectorAll('.ch-canvas').forEach(cv => {
+let sc = scenes.get(cv);
+if (!sc) { const k = cv.dataset.kind; sc = ChamberScene(cv, () => ({ p: 1500, kind: k, compact: true })); scenes.set(cv, sc); }
+sc.frame(t);
 });
-}
-// 입자 생성·이동
-if (speedIn > 0) { spawnT += speedIn; if (spawnT > 22) { spawnT = 0; if (ins.length < 40) spawn(); } }
-for (let i = ins.length - 1; i >= 0; i--) {
-const p = ins[i];
-if (p.s === undefined) {
-p.x += speedIn;
-const ty = pathPts(p.br)[0][1];
-if (p.x > g.xa - 170 && speedIn > 0) p.y += (ty - p.y) * 0.07;
-if (isZ) drawCluster(p.x, p.y, R0, p.seed, IN_C);
-else { ctx.beginPath(); ctx.arc(p.x, p.y, R0 * 0.9, 0, 6.28); ctx.fillStyle = IN_C; ctx.fill(); }
-if (p.x >= g.xa) p.s = 0;
-} else {
-const pts = pathPts(p.br), len = pathLen(pts);
-p.s += speedIn * 3.2;
-// Y Type: 가운데 분기점에서 하나의 입자가 둘로 나뉘어 위·아래로 갈라짐
-if (!isZ && !p.split && p.s >= pts[1][0] - pts[0][0]) {
-p.split = true; p.br = 0;
-ins.push({ x: p.x, y: p.y, s: p.s, br: 1, split: true, seed: p.seed + 500 });
-p.flash = 8;
-}
-if (p.s >= len) {
-const ey = pts[3][1];
-const k = Math.round(1 + (p.split ? 4 : 7) * d), rOut = R0 * (p.split ? 0.8 : 1) * (1 - 0.8 * d);
-for (let j = 0; j < k; j++) outs.push({ x: g.xb + Math.random() * 6, y: ey + (Math.random() - .5) * 8, vx: 1.2 + speedIn * (0.8 + Math.random() * 0.6), vy: (Math.random() - .5) * (1.2 + 1.8 * pN), r: Math.max(2.2, rOut * (1 + (Math.random() - .5) * 1.1 * (1 - d))), seed: p.seed + j, cl: d < 0.35 });
-ins.splice(i, 1); continue;
-}
-const [x, y] = posAt(pathPts(p.br), p.s);
-const mix = Math.min(1, p.s / len);
-if (p.flash) { ctx.beginPath(); ctx.arc(x, y, 10 + p.flash * 2, 0, 6.28); ctx.fillStyle = `rgba(255,190,120,${p.flash / 16})`; ctx.fill(); p.flash--; }
-ctx.beginPath(); ctx.arc(x, y, isZ ? 6 : (p.split ? 5 : 7.5), 0, 6.28); ctx.fillStyle = mix < 0.55 ? IN_C : OUT_C; ctx.fill();
-}
-}
-for (let i = outs.length - 1; i >= 0; i--) {
-const o = outs[i];
-o.x += o.vx * (speedIn > 0 ? 1 : 0.0); o.y += o.vy * (speedIn > 0 ? 1 : 0); o.vy *= 0.985;
-if (o.y < g.top + o.r) { o.y = g.top + o.r; o.vy *= -0.5; }
-if (o.y > g.bot - o.r) { o.y = g.bot - o.r; o.vy *= -0.5; }
-if (o.x > W + 20) { outs.splice(i, 1); continue; }
-if (o.cl && o.r > 6) drawCluster(o.x, o.y, o.r, o.seed, d < 0.2 ? IN_C : pc);
-else { ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, 6.28); ctx.fillStyle = d < 0.2 ? IN_C : pc; ctx.fill(); }
-}
-if (outs.length > 420) outs.splice(0, outs.length - 420);
-// 라벨
-const en = currentLang === 'en';
-ctx.font = '800 19px "Pretendard Variable", Pretendard, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-ctx.fillStyle = 'rgba(255,255,255,0.8)';
-ctx.fillText(T3('시료 투입', 'Feed (inlet)', '样品投入'), g.xa / 2, g.bot + 30);
-ctx.fillText(T3('분산 배출', 'Output (dispersed)', '分散排出'), (g.xb + W) / 2, g.bot + 30);
-ctx.fillStyle = isZ ? '#FF8A8A' : '#FFCD7A';
-ctx.fillText(isZ ? 'Z-Type Interaction Chamber' : 'Y-Type Interaction Chamber', (g.xa + g.xb) / 2, bTop - 18);
-if (simPressure === 0) {
-ctx.fillStyle = 'rgba(2,8,20,0.75)'; roundRect(W / 2 - 170, g.yc - 30, 340, 60, 16); ctx.fill();
-ctx.fillStyle = '#fff'; ctx.font = '800 22px "Pretendard Variable", Pretendard, sans-serif';
-ctx.fillText(T3('펌프 정지 — 압력을 올려 보세요', 'Pump stopped — raise the pressure', '泵已停止 — 请提高压力'), W / 2, g.yc);
-}
-ctx.textAlign = 'start';
-}
-function roundRect(x, y, w, h, r) {
-ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
-ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
-}
-window.addEventListener('resize', () => { W = 0; setTimeout(resize, 120); });
-requestAnimationFrame(draw);
-return { resize: () => { W = 0; resize(); }, clear: () => { ins = []; outs = []; } };
+})(performance.now());
 })();
 const SIM_TEXT = {
 z: {
@@ -1540,144 +1813,276 @@ p2: { name: { ko: '제2공장', en: 'Plant 2' }, road: { ko: '대전광역시 �
 p3: { name: { ko: '제3공장 · 기술연구소', en: 'Plant 3 &amp; R&amp;D Center' }, road: { ko: '대전광역시 유성구 국제과학로 12', en: '12 Gukjekwahak-ro, Yuseong-gu, Daejeon', zh: '大田广域市 儒城区 国际科学路 12' }, jibun: { ko: '대전광역시 유성구 신동 657-5', en: '657-5 Sin-dong, Yuseong-gu, Daejeon', zh: '新洞 657-5' }, url: 'https://maps.google.com/maps?q=36.475429,127.367854&t=&z=17&ie=UTF8&iwloc=&output=embed' }
 };
 /* =========================================================
-작동 원리 — 흐름도 + 3가지 힘 애니메이션
+작동 원리 — 흐름도 + 3가지 힘 애니메이션 (FX 기반)
 ========================================================= */
-const FLOW_IN = '#C2553F', FLOW_OUT = '#4A8BE0';
-function fitCanvas(cv) {
-const w = cv.parentElement.clientWidth, h = cv.parentElement.clientHeight;
-if (w && h && (cv.width !== w || cv.height !== h)) { cv.width = w; cv.height = h; }
-return [cv.width, cv.height];
-}
 function flowActive() {
 return document.getElementById('panel-tech').classList.contains('active') && document.getElementById('sub-flow').classList.contains('active') && !document.hidden;
 }
-function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 // ---------- 흐름도 ----------
 (function () {
 const cv = document.getElementById('flowCanvas');
-const ctx = cv.getContext('2d');
-const parts = [];
-let spawn = 0;
-const FONT = '"Pretendard Variable", Pretendard, "Noto Sans SC", sans-serif';
+let parts = [], frags = [], bursts = [], pulses = [], spawn = 0, lastT = 0, lastStroke = -1, W0 = 0;
+const TR = rng(21);
+const tankIn = Array.from({ length: 8 }, () => ({ u: 0.12 + TR() * 0.76, v: 0.25 + TR() * 0.62, s: TR() * 1000, ph: TR() * 6.28 }));
+const tankOut = Array.from({ length: 70 }, () => ({ u: 0.06 + TR() * 0.88, v: 0.12 + TR() * 0.82, r: 1.6 + TR() * 1.4, ph: TR() * 6.28, sp: 0.5 + TR() }));
 function geo(W, H) {
 const pipeY = H * 0.80, tankW = W * 0.11, tankH = H * 0.44, tankTop = H * 0.23;
-return {
-pipeY, tankW, tankH, tankTop,
-inX: W * 0.03, outX: W * 0.86,
-pumpX: W * 0.27, pumpW: W * 0.11,
-gaugeX: W * 0.47,
-chX: W * 0.60, chW: W * 0.15
-};
+return { W, H, pipeY, tankW, tankH, tankTop, tr: Math.max(8, H * 0.038), inX: W * 0.03, outX: W * 0.86, pumpX: W * 0.27, pumpW: W * 0.11, gaugeX: W * 0.47, chX: W * 0.60, chW: W * 0.15, sx: W / 1520 };
 }
 function pathPts(g) {
 const inC = g.inX + g.tankW / 2, outC = g.outX + g.tankW / 2, bot = g.tankTop + g.tankH;
-return [[inC, bot - 10], [inC, g.pipeY], [outC, g.pipeY], [outC, bot - 10]];
+return [[inC, bot - 6], [inC, g.pipeY], [outC, g.pipeY], [outC, bot - 6]];
 }
-function posAt(pts, d) {
-for (let i = 1; i < pts.length; i++) {
-const a = pts[i - 1], b = pts[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-if (d <= l) return [a[0] + (b[0] - a[0]) * d / l, a[1] + (b[1] - a[1]) * d / l];
-d -= l;
+const seg = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+function posAt(p, s) {
+for (let i = 1; i < p.length; i++) { const l = seg(p[i - 1], p[i]); if (s <= l) return [p[i - 1][0] + (p[i][0] - p[i - 1][0]) * s / l, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * s / l, i]; s -= l; }
+const q = p[p.length - 1]; return [q[0], q[1], p.length - 1];
 }
-return pts[pts.length - 1];
+function pathLen(p) { let l = 0; for (let i = 1; i < p.length; i++) l += seg(p[i - 1], p[i]); return l; }
+// 유리관 (뒤: 액체) — 가로/세로 구간
+function tubeBack(ctx, g, pts) {
+const r = g.tr, oc = g.chX + g.chW * 0.5;
+const path = () => { ctx.beginPath(); pts.forEach((q, i) => ctx[i ? 'lineTo' : 'moveTo'](q[0], q[1])); };
+ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+path(); ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = r * 2 + 14; ctx.stroke();
+path(); ctx.strokeStyle = 'rgba(175,215,255,0.55)'; ctx.lineWidth = r * 2 + 7; ctx.stroke();
+path(); ctx.strokeStyle = '#06142A'; ctx.lineWidth = r * 2 + 2; ctx.stroke();
+const liq = ctx.createLinearGradient(oc - 6, 0, oc + 6, 0);
+liq.addColorStop(0, 'rgba(176,72,50,0.55)'); liq.addColorStop(1, 'rgba(40,110,210,0.6)');
+path(); ctx.strokeStyle = liq; ctx.lineWidth = r * 2; ctx.stroke();
 }
-function pathLen(pts) { let l = 0; for (let i = 1; i < pts.length; i++) l += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return l; }
-function tank(x, y, w, h, fill, label, t, big) {
-// 비커
-ctx.fillStyle = 'rgba(255,255,255,0.06)'; rr(ctx, x, y, w, h, 16); ctx.fill();
-ctx.strokeStyle = 'rgba(200,220,240,0.6)'; ctx.lineWidth = 2.5; rr(ctx, x, y, w, h, 16); ctx.stroke();
-const ly = y + h * 0.28;
+function tubeFront(ctx, g, pts) {
+const r = g.tr;
+ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = Math.max(1.5, r * 0.22);
+ctx.beginPath(); ctx.moveTo(pts[1][0] + r * 1.4, pts[1][1] - r * 0.6); ctx.lineTo(pts[2][0] - r * 1.4, pts[2][1] - r * 0.6);
+ctx.moveTo(pts[0][0] - r * 0.6, pts[0][1] + 6); ctx.lineTo(pts[1][0] - r * 0.6, pts[1][1] - r * 1.4);
+ctx.moveTo(pts[3][0] - r * 0.6, pts[3][1] + 6); ctx.lineTo(pts[2][0] - r * 0.6, pts[2][1] - r * 1.4);
+ctx.stroke(); ctx.restore();
+}
+function floorShadow(ctx, x, y, w) {
+const g = ctx.createRadialGradient(x, y, 0, x, y, w / 2);
+g.addColorStop(0, 'rgba(0,0,0,0.5)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.18); ctx.translate(-x, -y); ctx.fillStyle = g; ctx.fillRect(x - w / 2, y - w / 2, w, w); ctx.restore();
+}
+function tank(ctx, g, x, kind, t) {
+const y = g.tankTop, w = g.tankW, h = g.tankH, isIn = kind === 'in';
+floorShadow(ctx, x + w / 2, y + h + 8, w * 1.4);
+FX.rr(ctx, x, y, w, h, 14); ctx.fillStyle = 'rgba(150,195,255,0.06)'; ctx.fill();
+ctx.save(); FX.rr(ctx, x + 3, y + 2, w - 6, h - 5, 12); ctx.clip();
+const ly = y + h * 0.26;
+const wave = (xx) => ly + Math.sin(xx / 14 + t / 380) * 2 + Math.sin(xx / 7 - t / 260) * 1;
+ctx.beginPath(); ctx.moveTo(x, wave(x)); for (let xx = x; xx <= x + w; xx += 4) ctx.lineTo(xx, wave(xx)); ctx.lineTo(x + w, y + h); ctx.lineTo(x, y + h); ctx.closePath();
 const lg = ctx.createLinearGradient(0, ly, 0, y + h);
-lg.addColorStop(0, fill + 'cc'); lg.addColorStop(1, fill + '55');
-ctx.save(); rr(ctx, x + 3, ly, w - 6, y + h - ly - 3, 13); ctx.clip();
-ctx.fillStyle = lg; ctx.fillRect(x, ly, w, h);
-const R = rng(big ? 5 : 9);
-const n = big ? 9 : 46;
-for (let i = 0; i < n; i++) {
-const px = x + 14 + R() * (w - 28), py = ly + 12 + R() * (y + h - ly - 24) + Math.sin(t / 600 + i) * 3;
-ctx.beginPath(); ctx.arc(px, py, big ? 9 + R() * 4 : 2.6 + R() * 1.5, 0, 6.28);
-ctx.fillStyle = big ? '#E06A50' : '#8DC4FF'; ctx.fill();
-if (big) { ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1.5; ctx.stroke(); }
+if (isIn) { lg.addColorStop(0, 'rgba(226,120,92,0.75)'); lg.addColorStop(1, 'rgba(120,38,24,0.85)'); }
+else { lg.addColorStop(0, 'rgba(96,170,255,0.7)'); lg.addColorStop(1, 'rgba(20,64,150,0.85)'); }
+ctx.fillStyle = lg; ctx.fill();
+ctx.beginPath(); for (let xx = x; xx <= x + w; xx += 4) ctx[xx === x ? 'moveTo' : 'lineTo'](xx, wave(xx));
+ctx.strokeStyle = isIn ? 'rgba(255,200,180,0.8)' : 'rgba(200,235,255,0.85)'; ctx.lineWidth = 2; ctx.stroke();
+const lh = y + h - ly;
+if (isIn) tankIn.forEach((p, i) => FX.cluster(ctx, x + w * p.u + Math.sin(t / 1300 + p.ph) * 5, ly + lh * p.v + Math.cos(t / 1100 + p.ph) * 4, g.tr * 0.85, p.s, 'in', t / 2400 + p.ph));
+else tankOut.forEach(p => FX.sphere(ctx, x + w * p.u + Math.sin(t / 700 * p.sp + p.ph) * 3, ly + lh * p.v + Math.cos(t / 900 * p.sp + p.ph) * 3, p.r, 'out'));
+ctx.restore();
+// 유리 앞면
+const gl = ctx.createLinearGradient(x, 0, x + w, 0);
+gl.addColorStop(0, 'rgba(255,255,255,0.28)'); gl.addColorStop(0.1, 'rgba(255,255,255,0.06)'); gl.addColorStop(0.18, 'rgba(255,255,255,0.16)'); gl.addColorStop(0.26, 'rgba(255,255,255,0)');
+gl.addColorStop(0.84, 'rgba(255,255,255,0)'); gl.addColorStop(0.94, 'rgba(255,255,255,0.18)'); gl.addColorStop(1, 'rgba(255,255,255,0.05)');
+FX.rr(ctx, x, y, w, h, 14); ctx.fillStyle = gl; ctx.fill();
+ctx.strokeStyle = 'rgba(205,228,255,0.7)'; ctx.lineWidth = 2; ctx.stroke();
+// 상단 림 · 하단 받침
+FX.steelStrip(ctx, x - 5, y - 7, w + 10, 9);
+FX.steelStrip(ctx, x + 4, y + h - 3, w - 8, 7);
+FX.label(ctx, isIn ? 'Inlet' : 'Outlet', x + w / 2, y - 26, { size: 18, color: isIn ? '#FFC1AE' : '#BFE3FF', border: isIn ? 'rgba(255,140,120,0.55)' : 'rgba(141,235,255,0.55)' });
+}
+function pump(ctx, g, t) {
+const x = g.pumpX, w = g.pumpW, y = g.pipeY, hb = g.tr * 2 + 30;
+floorShadow(ctx, x + w / 2, y + hb / 2 + 6, w * 1.3);
+// 플런저 3개
+const cy0 = y - hb / 2, cyl = g.H * 0.11, cw = w * 0.13;
+const hy = cy0 - cyl - 14;
+for (let k = 0; k < 3; k++) {
+const px = x + w * (0.25 + k * 0.25), ph = t / 260 + k * 2.094, ext = (Math.sin(ph) * 0.5 + 0.5) * 9;
+const rg = ctx.createLinearGradient(px - 4, 0, px + 4, 0); rg.addColorStop(0, '#9AA6B8'); rg.addColorStop(0.4, '#FFFFFF'); rg.addColorStop(1, '#6E7A8E');
+ctx.fillStyle = rg; ctx.fillRect(px - 3.5, hy + 10, 7, cyl + 4);
+FX.steelStrip(ctx, px - cw / 2, cy0 - cyl + 12 - ext * 0.3, cw, cyl - 10 + ext * 0.3, true);
+}
+// 크랭크 하우징 + 모터
+FX.steelBlock(ctx, x + w * 0.08, hy, w * 0.84, 16, 5, { bolts: false });
+const mx = x - w * 0.34, mw = w * 0.42, mh = 30, my = hy - 4;
+const mg = ctx.createLinearGradient(0, my, 0, my + mh);
+mg.addColorStop(0, '#2B4F9C'); mg.addColorStop(0.35, '#6F9BE8'); mg.addColorStop(0.6, '#2E57A8'); mg.addColorStop(1, '#152C62');
+FX.rr(ctx, mx, my, mw, mh, 8); ctx.fillStyle = mg; ctx.fill(); ctx.strokeStyle = 'rgba(5,12,30,0.7)'; ctx.lineWidth = 1; ctx.stroke();
+ctx.strokeStyle = 'rgba(10,25,60,0.55)'; for (let i = 1; i < 7; i++) { ctx.beginPath(); ctx.moveTo(mx + mw * i / 7, my + 3); ctx.lineTo(mx + mw * i / 7, my + mh - 3); ctx.stroke(); }
+FX.steelStrip(ctx, mx + mw - 2, my + 6, 10, mh - 12, true);
+// 본체
+FX.steelBlock(ctx, x, cy0, w, hb, 10);
+ctx.fillStyle = 'rgba(15,28,46,0.35)'; for (let k = 1; k < 6; k++) ctx.fillRect(x + w * k / 6 - 1, cy0 + 8, 2, hb - 16);
+FX.glow(ctx, x + w, y, g.tr * 2.4, '90,200,255', 0.25 + 0.2 * Math.sin(t / 130));
+FX.label(ctx, T3('고압 펌프', 'High Pressure Pump', '高压泵'), x + w / 2, hy - 26, { size: 17 });
+}
+function gauge(ctx, g, t) {
+const gx = g.gaugeX, gr = g.H * 0.12, gy = g.pipeY - g.H * 0.31;
+// 스템 · 티 피팅
+const sg = ctx.createLinearGradient(gx - 6, 0, gx + 6, 0); sg.addColorStop(0, '#6E7A8E'); sg.addColorStop(0.45, '#F1F5FA'); sg.addColorStop(1, '#5C677A');
+ctx.fillStyle = sg; ctx.fillRect(gx - 5, gy + gr, 10, g.pipeY - gy - gr - g.tr);
+FX.fitting(ctx, gx - 11, gy + gr + 4, 22, 12, false);
+FX.fitting(ctx, gx - 16, g.pipeY - g.tr - 6, 32, g.tr * 2 + 12, true);
+// 베젤
+ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 6;
+const bz = ctx.createLinearGradient(gx - gr, gy - gr, gx + gr, gy + gr); bz.addColorStop(0, '#FFFFFF'); bz.addColorStop(0.45, '#9EAABD'); bz.addColorStop(1, '#4A5466');
+ctx.beginPath(); ctx.arc(gx, gy, gr + 6, 0, FX.TAU); ctx.fillStyle = bz; ctx.fill(); ctx.restore();
+ctx.beginPath(); ctx.arc(gx, gy, gr + 1.5, 0, FX.TAU); ctx.fillStyle = '#39424F'; ctx.fill();
+const dg = ctx.createRadialGradient(gx, gy - gr * 0.3, 0, gx, gy, gr); dg.addColorStop(0, '#FFFFFF'); dg.addColorStop(1, '#D9E1EA');
+ctx.beginPath(); ctx.arc(gx, gy, gr, 0, FX.TAU); ctx.fillStyle = dg; ctx.fill();
+// 눈금
+const a0 = Math.PI * 0.75, span = Math.PI * 1.5;
+ctx.strokeStyle = '#E0443E'; ctx.lineWidth = gr * 0.12; ctx.beginPath(); ctx.arc(gx, gy, gr * 0.8, a0 + span * 0.8, a0 + span); ctx.stroke();
+for (let k = 0; k <= 20; k++) {
+const a = a0 + span * k / 20, big = k % 5 === 0, r1 = gr * (big ? 0.66 : 0.74);
+ctx.beginPath(); ctx.moveTo(gx + Math.cos(a) * gr * 0.88, gy + Math.sin(a) * gr * 0.88); ctx.lineTo(gx + Math.cos(a) * r1, gy + Math.sin(a) * r1);
+ctx.strokeStyle = '#1D232C'; ctx.lineWidth = big ? 2 : 1; ctx.stroke();
+}
+ctx.fillStyle = '#1D232C'; ctx.font = `800 ${Math.round(gr * 0.24)}px ${FX.FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+ctx.fillText('bar', gx, gy + gr * 0.42);
+// 바늘 (펌프 맥동에 맞춰 떨림)
+const v = 0.75 + Math.sin(t / 260 * 3) * 0.012 + Math.sin(t / 90) * 0.006;
+const na = a0 + span * v;
+ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 3; ctx.shadowOffsetY = 2;
+ctx.beginPath(); ctx.moveTo(gx - Math.cos(na) * gr * 0.15, gy - Math.sin(na) * gr * 0.15); ctx.lineTo(gx + Math.cos(na) * gr * 0.82, gy + Math.sin(na) * gr * 0.82);
+ctx.strokeStyle = '#C62D27'; ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.stroke(); ctx.restore();
+FX.bolt(ctx, gx, gy, gr * 0.11);
+// 유리 반사
+ctx.save(); ctx.beginPath(); ctx.arc(gx, gy, gr, 0, FX.TAU); ctx.clip();
+const gl = ctx.createLinearGradient(gx - gr, gy - gr, gx + gr * 0.3, gy + gr * 0.4);
+gl.addColorStop(0, 'rgba(255,255,255,0.55)'); gl.addColorStop(0.45, 'rgba(255,255,255,0.08)'); gl.addColorStop(0.5, 'rgba(255,255,255,0)');
+ctx.fillStyle = gl; ctx.fillRect(gx - gr, gy - gr, gr * 2, gr * 2); ctx.restore();
+FX.label(ctx, T3('압력계', 'Pressure Gauge', '压力表'), gx, gy - gr - 26, { size: 17 });
+}
+function chamberBody(ctx, g, t) {
+const x = g.chX, w = g.chW, y = g.pipeY, h = g.H * 0.36, top = y - h / 2;
+floorShadow(ctx, x + w / 2, top + h + 6, w * 1.25);
+const pul = 0.55 + 0.3 * Math.sin(t / 260);
+FX.steelBlock(ctx, x, top, w, h, 14, { glow: `rgba(63,216,255,${pul})`, glowBlur: 34 });
+// 절단면 (해칭)
+const ix = x + 12, iy = top + 12, iw = w - 24, ih = h - 24;
+ctx.save(); FX.rr(ctx, ix, iy, iw, ih, 8); ctx.clip();
+const cg = ctx.createLinearGradient(0, iy, 0, iy + ih); cg.addColorStop(0, '#7C889B'); cg.addColorStop(0.5, '#AAB5C5'); cg.addColorStop(1, '#6B778A');
+ctx.fillStyle = cg; ctx.fillRect(ix, iy, iw, ih);
+ctx.strokeStyle = 'rgba(40,52,70,0.35)'; ctx.lineWidth = 1;
+ctx.beginPath(); for (let k = -ih; k < iw; k += 7) { ctx.moveTo(ix + k, iy + ih); ctx.lineTo(ix + k + ih, iy); } ctx.stroke();
+// 채널 (수렴 → 오리피스 → 확산)
+const oc = x + w * 0.5, r1 = g.tr * 0.9, r2 = g.tr * 1.35, gap = 2.2;
+const chan = () => {
+ctx.beginPath();
+ctx.moveTo(ix - 2, y - r1); ctx.lineTo(oc - w * 0.14, y - r1); ctx.lineTo(oc - 3, y - gap); ctx.lineTo(oc + 3, y - gap); ctx.lineTo(oc + w * 0.08, y - r2); ctx.lineTo(ix + iw + 2, y - r2);
+ctx.lineTo(ix + iw + 2, y + r2); ctx.lineTo(oc + w * 0.08, y + r2); ctx.lineTo(oc + 3, y + gap); ctx.lineTo(oc - 3, y + gap); ctx.lineTo(oc - w * 0.14, y + r1); ctx.lineTo(ix - 2, y + r1); ctx.closePath();
+};
+chan(); const lq = ctx.createLinearGradient(oc - 4, 0, oc + 8, 0); lq.addColorStop(0, '#5A2418'); lq.addColorStop(1, '#0C2E66');
+ctx.fillStyle = lq; ctx.fill();
+ctx.strokeStyle = 'rgba(230,240,255,0.7)'; ctx.lineWidth = 1.4; ctx.stroke();
+ctx.restore();
+return { oc, r1, r2, top, h, ix, iw };
+}
+function chamberFX(ctx, g, t, c) {
+const y = g.pipeY, oc = c.oc;
+// 고속 제트
+ctx.save(); ctx.globalCompositeOperation = 'lighter';
+const L = c.ix + c.iw - oc;
+const jg = ctx.createLinearGradient(oc, 0, oc + L, 0); jg.addColorStop(0, 'rgba(160,230,255,0.9)'); jg.addColorStop(1, 'rgba(160,230,255,0)');
+ctx.fillStyle = jg; ctx.beginPath(); ctx.moveTo(oc, y - 2); ctx.lineTo(oc + L, y - c.r2 * 0.9); ctx.lineTo(oc + L, y + c.r2 * 0.9); ctx.lineTo(oc, y + 2); ctx.fill();
+for (let k = 0; k < 5; k++) {
+const off = ((t / 3 + k * 23) % L), yy = y + (k - 2) * c.r2 * 0.28 * (off / L);
+ctx.strokeStyle = `rgba(230,250,255,${0.85 * (1 - off / L)})`; ctx.lineWidth = 1.6;
+ctx.beginPath(); ctx.moveTo(oc + off, yy); ctx.lineTo(oc + off + 14, yy + (k - 2) * 0.6); ctx.stroke();
 }
 ctx.restore();
-ctx.font = `900 22px ${FONT}`; ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
-ctx.fillText(label, x + w / 2, y - 14);
+// 캐비테이션 미세 기포
+for (let k = 0; k < 9; k++) {
+const ph = (t / 600 + k * 0.137) % 1, bx = oc + 4 + ph * L * 0.85, by = y + Math.sin(k * 2.3 + t / 200) * c.r2 * 0.7 * ph;
+FX.bubble(ctx, bx, by, 1.2 + 2.2 * Math.sin(ph * Math.PI), 0.8 * (1 - ph));
+}
+const pul = 0.7 + 0.3 * Math.sin(t / 90);
+FX.glow(ctx, oc, y, g.tr * 2.6, '150,225,255', 0.75 * pul);
+FX.glow(ctx, oc, y, g.tr * 0.8, '255,255,255', 0.8);
+FX.label(ctx, T3('노즐 챔버', 'Nozzle Chamber', '喷嘴腔室'), g.chX + g.chW / 2, c.top - 52, { size: 18, color: '#8DEBFF', border: 'rgba(63,216,255,0.75)' });
+FX.label(ctx, 'Impact · Shear · Cavitation', g.chX + g.chW / 2, c.top - 22, { size: 13, weight: 700, color: 'rgba(255,255,255,0.85)', bg: false });
+}
+let prewarm = true;
+function step(f, g, pts, L, sPump, sOri, fx) {
+spawn += f; if (spawn > 30) { spawn = 0; parts.push({ s: 0, seed: Math.random() * 1000 }); }
+for (let i = parts.length - 1; i >= 0; i--) {
+const p = parts[i];
+p.s += (p.s > sPump ? 4.6 : 2.0) * g.sx * f;
+if (p.s >= sOri) {
+if (fx) { const [x, y] = posAt(pts, p.s); bursts.push({ x, y, a: 1 }); }
+for (let k = 0; k < 9; k++) frags.push({ s: p.s, off: (Math.random() - 0.5) * 3, to: (Math.random() - 0.5) * g.tr * 1.3, v: 5 + Math.random() * 2.5, r: 1.8 + Math.random() * 1.3 });
+parts.splice(i, 1);
+}
+}
+for (let i = frags.length - 1; i >= 0; i--) {
+const q = frags[i];
+q.v += (2.6 - q.v) * 0.03 * f; q.s += q.v * g.sx * f; q.off += (q.to - q.off) * 0.08 * f;
+if (q.s > L) frags.splice(i, 1);
+}
 }
 function draw(t) {
 requestAnimationFrame(draw);
 if (!flowActive()) return;
-const [W, H] = fitCanvas(cv); if (!W) return;
+const [W, H, ctx] = FX.fit(cv); if (!W) return;
+if (W !== W0) { W0 = W; parts = []; frags = []; prewarm = true; }
+const f = Math.min(3, lastT ? (t - lastT) / 16.67 : 1); lastT = t;
 const g = geo(W, H), pts = pathPts(g), L = pathLen(pts);
+const sPump = seg(pts[0], pts[1]) + (g.pumpX - pts[1][0]), sOri = seg(pts[0], pts[1]) + (g.chX + g.chW * 0.5 - pts[1][0]);
+const sChIn = seg(pts[0], pts[1]) + (g.chX - pts[1][0]);
 ctx.clearRect(0, 0, W, H);
-// 배관
-ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-ctx.beginPath(); pts.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]));
-ctx.strokeStyle = '#2A3B57'; ctx.lineWidth = 30; ctx.stroke();
-ctx.strokeStyle = '#0B1A33'; ctx.lineWidth = 22; ctx.stroke();
-// 고압 구간 빛
-const hp = ctx.createLinearGradient(g.pumpX, 0, g.chX + g.chW, 0);
-hp.addColorStop(0, 'rgba(63,216,255,0)'); hp.addColorStop(1, 'rgba(63,216,255,0.35)');
-ctx.strokeStyle = hp; ctx.lineWidth = 10; ctx.beginPath(); ctx.moveTo(g.pumpX, g.pipeY); ctx.lineTo(g.chX + g.chW, g.pipeY); ctx.stroke();
-// 탱크
-tank(g.inX, g.tankTop, g.tankW, g.tankH, '#C2553F', 'Inlet', t, true);
-tank(g.outX, g.tankTop, g.tankW, g.tankH, '#2E6FC9', 'Outlet', t, false);
-// 입자 이동
-spawn += 1; if (spawn > 26) { spawn = 0; parts.push({ s: 0 }); }
-const chS = (g.chX - pts[0][0]) + (pts[1][1] - pts[0][1]);
-const chE = chS + g.chW;
-for (let i = parts.length - 1; i >= 0; i--) {
-const p = parts[i];
-const inHigh = p.s > (g.pumpX - pts[0][0]) + (pts[1][1] - pts[0][1]);
-p.s += inHigh ? 4.2 : 2.2;
-if (p.s > L) { parts.splice(i, 1); continue; }
-const [x, y] = posAt(pts, p.s);
-if (p.s < chE) {
-ctx.beginPath(); ctx.arc(x, y, 9, 0, 6.28); ctx.fillStyle = '#E06A50'; ctx.fill();
-ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.5; ctx.stroke();
-} else {
-for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(x + (k % 2 ? 6 : -6), y + (k < 2 ? -5 : 5), 3.6, 0, 6.28); ctx.fillStyle = '#5FB7FF'; ctx.fill(); }
+// 관 (뒤)
+tubeBack(ctx, g, pts);
+// 압력 맥동 — 펌프에서 챔버로
+const stroke = Math.floor(t / 260 * 3 / FX.TAU * 1);
+if (stroke !== lastStroke) { lastStroke = stroke; pulses.push(0); }
+ctx.save(); ctx.beginPath(); ctx.rect(g.pumpX + g.pumpW, g.pipeY - g.tr, g.chX - g.pumpX - g.pumpW, g.tr * 2); ctx.clip();
+for (let i = pulses.length - 1; i >= 0; i--) {
+pulses[i] += 6 * g.sx * f; const px = g.pumpX + g.pumpW + pulses[i];
+if (px > g.chX + 20) { pulses.splice(i, 1); continue; }
+FX.glow(ctx, px, g.pipeY, g.tr * 2.6, '120,220,255', 0.6); FX.glow(ctx, px, g.pipeY, g.tr * 1.1, '230,250,255', 0.35);
 }
-}
-// 고압 펌프
-const py = g.pipeY;
-const pg = ctx.createLinearGradient(0, py - 34, 0, py + 34);
-pg.addColorStop(0, '#5D6F8C'); pg.addColorStop(0.5, '#C9D6E8'); pg.addColorStop(1, '#46566F');
-ctx.fillStyle = pg; rr(ctx, g.pumpX, py - 32, g.pumpW, 64, 12); ctx.fill();
-ctx.fillStyle = 'rgba(2,8,20,0.35)';
-for (let k = 1; k < 5; k++) ctx.fillRect(g.pumpX + g.pumpW * k / 5 - 2, py - 32, 4, 64);
-ctx.font = `800 20px ${FONT}`; ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
-ctx.fillText(T3('고압 펌프', 'High Pressure Pump', '高压泵'), g.pumpX + g.pumpW / 2, py - 46);
-// 압력계
-const gx = g.gaugeX, gy = py - 84, gr = 34;
-ctx.fillStyle = '#9FB1CA'; ctx.fillRect(gx - 7, gy + gr - 4, 14, py - gy - gr - 10);
-ctx.beginPath(); ctx.arc(gx, gy, gr + 5, 0, 6.28); ctx.fillStyle = '#6F829F'; ctx.fill();
-ctx.beginPath(); ctx.arc(gx, gy, gr, 0, 6.28); ctx.fillStyle = '#F2F6FB'; ctx.fill();
-for (let k = 0; k <= 10; k++) { const a = Math.PI * 0.75 + k * Math.PI * 1.5 / 10; ctx.beginPath(); ctx.moveTo(gx + Math.cos(a) * (gr - 4), gy + Math.sin(a) * (gr - 4)); ctx.lineTo(gx + Math.cos(a) * (gr - 11), gy + Math.sin(a) * (gr - 11)); ctx.strokeStyle = k > 7 ? '#E0443E' : '#334'; ctx.lineWidth = 2; ctx.stroke(); }
-const na = Math.PI * 0.75 + Math.PI * 1.5 * (0.82 + Math.sin(t / 420) * 0.04);
-ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + Math.cos(na) * (gr - 8), gy + Math.sin(na) * (gr - 8)); ctx.strokeStyle = '#111'; ctx.lineWidth = 3; ctx.stroke();
-ctx.beginPath(); ctx.arc(gx, gy, 4, 0, 6.28); ctx.fillStyle = '#111'; ctx.fill();
-ctx.fillStyle = '#fff'; ctx.font = `800 20px ${FONT}`;
-ctx.fillText(T3('압력계', 'Pressure Gauge', '压力表'), gx, gy - gr - 16);
-// 노즐 챔버
-const cx = g.chX, cw = g.chW;
-const glowA = 0.45 + 0.25 * Math.sin(t / 260);
-ctx.save(); ctx.shadowColor = '#3FD8FF'; ctx.shadowBlur = 26;
-const cg = ctx.createLinearGradient(0, py - 40, 0, py + 40);
-cg.addColorStop(0, '#6F829F'); cg.addColorStop(0.5, '#E4ECF5'); cg.addColorStop(1, '#5D6F8C');
-ctx.fillStyle = cg; rr(ctx, cx, py - 38, cw * 0.48, 76, 16); ctx.fill(); rr(ctx, cx + cw * 0.52, py - 38, cw * 0.48, 76, 16); ctx.fill();
 ctx.restore();
-ctx.strokeStyle = `rgba(63,216,255,${glowA})`; ctx.lineWidth = 4; rr(ctx, cx - 4, py - 42, cw + 8, 84, 20); ctx.stroke();
-// 고속 제트 라인
-for (let k = 0; k < 3; k++) {
-const off = ((t / 6) + k * 30) % (cw + 40);
-ctx.strokeStyle = `rgba(141,235,255,${0.8 - k * 0.2})`; ctx.lineWidth = 3;
-ctx.beginPath(); ctx.moveTo(cx + off - 30, py - 6 + k * 6); ctx.lineTo(cx + off, py - 6 + k * 6); ctx.stroke();
+// 입자
+const r0 = g.tr * 0.62;
+if (prewarm) { prewarm = false; for (let k = 0; k < 520; k++) step(1, g, pts, L, sPump, sOri, false); }
+step(f, g, pts, L, sPump, sOri, true);
+for (const p of parts) { const [x, y] = posAt(pts, p.s); FX.cluster(ctx, x, y, r0, p.seed, 'in', t / 1200 + p.seed); }
+for (const q of frags) {
+const [x, y, si] = posAt(pts, q.s);
+const ox = si === 3 ? q.off * 0.8 : 0, oy = si === 3 ? 0 : q.off * 0.75;
+FX.sphere(ctx, x + ox, y + oy, q.r, 'out', q.s > L - 14 ? (L - q.s) / 14 : 1);
 }
-ctx.fillStyle = '#8DEBFF'; ctx.font = `900 21px ${FONT}`;
-ctx.fillText(T3('노즐 챔버', 'Nozzle Chamber', '喷嘴腔室'), cx + cw / 2, py - 84);
-ctx.font = `700 16px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.75)';
-ctx.fillText('Impact · Shear · Cavitation', cx + cw / 2, py - 58);
-ctx.textAlign = 'start';
+tubeFront(ctx, g, pts);
+// 장비
+tank(ctx, g, g.inX, 'in', t);
+tank(ctx, g, g.outX, 'out', t);
+pump(ctx, g, t);
+gauge(ctx, g, t);
+const c = chamberBody(ctx, g, t);
+// 챔버 안 입자 (절단면 위로)
+ctx.save(); ctx.beginPath(); ctx.rect(c.ix, g.pipeY - c.r2 - 2, c.iw, c.r2 * 2 + 4); ctx.clip();
+parts.forEach(p => { if (p.s >= sChIn - 4) { const [x, y] = posAt(pts, p.s); const k = Math.max(0.55, 1 - (p.s - sChIn) / (sOri - sChIn) * 0.45); FX.cluster(ctx, x, y, r0 * k, p.seed, 'in', t / 400 + p.seed); } });
+frags.forEach(q => { if (q.s < sOri + g.chW) { const [x, y] = posAt(pts, q.s); FX.trail(ctx, [[x - q.v * 3, y + q.off * 0.75], [x, y + q.off * 0.75]], '150,220,255', q.r * 1.4, 0.7); FX.sphere(ctx, x, y + q.off * 0.75, q.r, 'out'); } });
+ctx.restore();
+chamberFX(ctx, g, t, c);
+for (let i = bursts.length - 1; i >= 0; i--) {
+const b = bursts[i];
+FX.glow(ctx, b.x, b.y, g.tr * (2 + (1 - b.a) * 3), '255,220,170', b.a);
+FX.ring(ctx, b.x, b.y, g.tr * (0.8 + (1 - b.a) * 2.6), '210,240,255', b.a * 0.9, 1.5);
+b.a -= 0.06 * f; if (b.a <= 0) bursts.splice(i, 1);
+}
+// 흐름 방향 화살표
+ctx.save(); ctx.fillStyle = 'rgba(141,235,255,0.55)';
+[g.inX + g.tankW + 40 * g.sx, g.pumpX + g.pumpW + 60 * g.sx, g.chX + g.chW + 60 * g.sx].forEach((ax, i) => {
+const o = ((t / 25) % 24) - 12, yy = g.pipeY + g.tr + 16;
+ctx.globalAlpha = 0.55; ctx.beginPath(); ctx.moveTo(ax + o, yy - 5); ctx.lineTo(ax + o + 9, yy); ctx.lineTo(ax + o, yy + 5); ctx.closePath(); ctx.fill();
+});
+ctx.restore();
 }
 requestAnimationFrame(draw);
 })();
@@ -1685,88 +2090,128 @@ requestAnimationFrame(draw);
 (function () {
 const cvs = [...document.querySelectorAll('.force-canvas')];
 const R = rng(42);
-const frag = Array.from({ length: 22 }, () => ({ a: R() * 6.28, v: 0.5 + R(), r: 2.2 + R() * 2.2, dy: (R() - .5) }));
-const ease = (x) => 1 - Math.pow(1 - x, 3);
+const frag = Array.from({ length: 26 }, () => ({ a: R() * 6.28, v: 0.45 + R() * 0.75, r: 0.11 + R() * 0.09, sp: R() }));
+const lanes = Array.from({ length: 22 }, () => ({ v: R(), u: R(), l: 0.06 + R() * 0.12 }));
+const bub = Array.from({ length: 11 }, (_, i) => ({ a: i / 11 * 6.28 + R() * 0.4, d: 1.55 + R() * 0.7, s: 0.6 + R() * 0.6, ph: R() * 6.28 }));
+const { ease, easeIn, lerp } = FX;
+function channel(ctx, W, H, t, speed, kind) {
+FX.backdrop(ctx, W, H, 22);
+const top = H * 0.17, bot = H * 0.83, ch = bot - top;
+const fg = ctx.createLinearGradient(0, top, 0, bot);
+fg.addColorStop(0, '#061830'); fg.addColorStop(0.5, '#0E3359'); fg.addColorStop(1, '#061830');
+ctx.fillStyle = fg; ctx.fillRect(0, top, W, ch);
+ctx.save(); ctx.beginPath(); ctx.rect(0, top, W, ch); ctx.clip(); ctx.lineCap = 'round';
+lanes.forEach(l => {
+const prof = 1 - Math.pow((l.v - 0.5) * 2, 2) * 0.85, len = l.l * W;
+const x = ((l.u * (W + len) + t * speed * prof) % (W + len)) - len, y = top + ch * (0.06 + 0.88 * l.v);
+ctx.strokeStyle = `rgba(150,210,255,${0.22 * prof})`; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + len, y); ctx.stroke();
+});
+ctx.restore();
+FX.steelStrip(ctx, 0, top - H * 0.08, W, H * 0.08); FX.steelStrip(ctx, 0, bot, W, H * 0.08);
+return { top, bot, ch, cy: (top + bot) / 2 };
+}
 function draw(t) {
 requestAnimationFrame(draw);
 if (!flowActive()) return;
 for (const cv of cvs) {
-const ctx = cv.getContext('2d');
-const [W, H] = fitCanvas(cv); if (!W) continue;
-const kind = cv.dataset.kind;
-const cyc = (t % 3600) / 3600;
-const cy = H / 2;
-ctx.clearRect(0, 0, W, H);
-// 관로
-ctx.fillStyle = 'rgba(26,134,201,0.16)'; ctx.fillRect(0, cy - H * 0.32, W, H * 0.64);
-ctx.strokeStyle = 'rgba(141,235,255,0.35)'; ctx.lineWidth = 2;
-ctx.beginPath(); ctx.moveTo(0, cy - H * 0.32); ctx.lineTo(W, cy - H * 0.32); ctx.moveTo(0, cy + H * 0.32); ctx.lineTo(W, cy + H * 0.32); ctx.stroke();
-const R0 = Math.min(H * 0.17, 30);
-const hitT = 0.42;
+const [W, H, ctx] = FX.fit(cv); if (!W) continue;
+const kind = cv.dataset.kind, cyc = (t % 3600) / 3600;
+const R0 = Math.min(H * 0.15, 30);
 if (kind === 'impact') {
-const wallX = W * 0.8;
-ctx.fillStyle = '#9FB1CA'; ctx.fillRect(wallX, cy - H * 0.32, 14, H * 0.64);
-if (cyc < hitT) {
-const x = W * 0.12 + (wallX - R0 - W * 0.12) * ease(cyc / hitT);
-ctx.beginPath(); ctx.arc(x, cy, R0, 0, 6.28); ctx.fillStyle = FLOW_IN; ctx.fill();
-ctx.strokeStyle = 'rgba(255,120,100,0.6)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - R0 - 50, cy); ctx.lineTo(x - R0 - 10, cy); ctx.stroke();
+const c = channel(ctx, W, H, t, 0.25, kind), cy = c.cy, wallX = W * 0.8, hit = 0.42;
+let shake = 0;
+if (cyc > hit && cyc < hit + 0.05) shake = (Math.random() - 0.5) * 3;
+ctx.save(); ctx.translate(shake, 0);
+FX.steelBlock(ctx, wallX, c.top - 2, W * 0.2 + 10, c.ch + 4, 6, { bolts: false });
+if (cyc < hit) {
+const k = easeIn(cyc / hit), x = lerp(W * 0.1, wallX - R0 * 0.95, k);
+for (let g = 3; g >= 1; g--) FX.cluster(ctx, x - g * R0 * 0.55 * k, cy, R0, 17, 'in', cyc * 6 - g * 0.15, 0.18 * (4 - g) * k);
+FX.cluster(ctx, x, cy, R0, 17, 'in', cyc * 6);
 } else {
-const k = (cyc - hitT) / (1 - hitT), e = ease(Math.min(1, k * 1.4));
-if (k < 0.12) { ctx.beginPath(); ctx.arc(wallX - R0 * 0.6, cy, R0 * (1 + k * 6), 0, 6.28); ctx.fillStyle = `rgba(255,220,180,${0.5 - k * 4})`; ctx.fill(); }
-frag.forEach(f => {
-const ang = Math.PI + (f.a - 3.14) * 0.55;
-const x = wallX - R0 * 0.5 + Math.cos(ang) * f.v * W * 0.32 * e;
-const y = cy + Math.sin(ang) * f.v * H * 0.34 * e;
-ctx.beginPath(); ctx.arc(x, Math.max(cy - H * 0.3, Math.min(cy + H * 0.3, y)), f.r, 0, 6.28); ctx.fillStyle = FLOW_OUT; ctx.globalAlpha = 1 - Math.max(0, k - 0.75) * 4; ctx.fill(); ctx.globalAlpha = 1;
+const k = (cyc - hit) / (1 - hit), e = ease(Math.min(1, k * 1.5)), fade = 1 - Math.max(0, k - 0.72) * 3.6;
+const hx = wallX - 2;
+if (k < 0.25) {
+FX.glow(ctx, hx, cy, R0 * (1.6 + k * 8), '255,225,180', 1 - k * 4);
+FX.ring(ctx, hx, cy, R0 * (0.8 + k * 12), '210,240,255', 0.9 - k * 3.6, 2.2);
+ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+for (let i = 0; i < 12; i++) { const a = Math.PI * (0.55 + i / 11 * 0.9), r1 = R0 * (0.6 + k * 4), r2 = r1 + R0 * (1.2 - k * 3);
+ctx.strokeStyle = `rgba(255,230,190,${0.9 - k * 3.6})`; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(hx + Math.cos(a) * r1, cy + Math.sin(a) * r1); ctx.lineTo(hx + Math.cos(a) * r2, cy + Math.sin(a) * r2); ctx.stroke(); }
+ctx.restore();
+}
+frag.forEach(q => {
+const ang = Math.PI + (q.a - 3.14) * 0.5;
+const x = hx - R0 * 0.4 + Math.cos(ang) * q.v * W * 0.42 * e, y = cy + Math.sin(ang) * q.v * c.ch * 0.7 * e;
+const yy = Math.max(c.top + 4, Math.min(c.bot - 4, y)), r = q.r * R0 * (k < 0.15 ? 1.2 : 1);
+if (k < 0.35) FX.trail(ctx, [[x + Math.cos(ang) * -10 * (1 - e), yy], [x, yy]], '150,215,255', r * 1.2, 0.6 * (1 - k * 2.8));
+FX.sphere(ctx, x, yy, r, k < 0.08 ? 'hot' : 'out', fade);
 });
 }
+ctx.restore();
 } else if (kind === 'shear') {
-// 속도 분포 화살표 (가운데가 빠름)
-for (let i = -3; i <= 3; i++) {
-const y = cy + i * H * 0.085, len = W * (0.38 - Math.abs(i) * 0.09);
-const off = (t / (6 + Math.abs(i) * 4)) % W;
-ctx.strokeStyle = 'rgba(141,235,255,0.35)'; ctx.lineWidth = 2;
-ctx.beginPath(); ctx.moveTo((off) % W, y); ctx.lineTo((off) % W + len * 0.35, y); ctx.stroke();
-}
-if (cyc < hitT + 0.08) {
-const k = cyc / (hitT + 0.08);
-const x = W * 0.12 + W * 0.42 * k;
-const stretch = 1 + Math.max(0, k - 0.35) * 3.2;
-ctx.save(); ctx.translate(x, cy); ctx.scale(stretch, 1 / Math.sqrt(stretch));
-ctx.beginPath(); ctx.arc(0, 0, R0, 0, 6.28); ctx.fillStyle = FLOW_IN; ctx.fill(); ctx.restore();
+const c = channel(ctx, W, H, t, 0.42, kind), cy = c.cy;
+// 속도 분포 (포물선)
+ctx.save(); const bx = W * 0.07;
+ctx.strokeStyle = 'rgba(141,235,255,0.5)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(bx, c.top + 4); ctx.lineTo(bx, c.bot - 4); ctx.stroke();
+ctx.beginPath(); for (let i = 0; i <= 20; i++) { const v = i / 20, y = c.top + 4 + (c.ch - 8) * v, len = W * 0.11 * (1 - Math.pow((v - 0.5) * 2, 2)); ctx[i ? 'lineTo' : 'moveTo'](bx + len, y); }
+ctx.strokeStyle = 'rgba(141,235,255,0.75)'; ctx.stroke();
+for (let i = 1; i < 6; i++) { const v = i / 6, y = c.top + 4 + (c.ch - 8) * v, len = W * 0.11 * (1 - Math.pow((v - 0.5) * 2, 2));
+ctx.beginPath(); ctx.moveTo(bx, y); ctx.lineTo(bx + len - 4, y); ctx.stroke(); ctx.beginPath(); ctx.moveTo(bx + len, y); ctx.lineTo(bx + len - 6, y - 3.5); ctx.lineTo(bx + len - 6, y + 3.5); ctx.closePath(); ctx.fillStyle = 'rgba(141,235,255,0.85)'; ctx.fill(); }
+ctx.restore();
+const p1 = 0.3, p2 = 0.62, p3 = 0.7;
+if (cyc < p2) {
+const k = cyc / p2, x = lerp(W * 0.26, W * 0.55, k), st = 1 + Math.max(0, (cyc - p1) / (p2 - p1)) * 3.4;
+const tilt = -0.32 * Math.max(0, (cyc - p1) / (p2 - p1));
+ctx.save(); ctx.translate(x, cy); ctx.rotate(tilt); ctx.scale(st, 1 / Math.sqrt(st)); FX.sphere(ctx, 0, 0, R0, 'in'); ctx.restore();
+} else if (cyc < p3) {
+const k = (cyc - p2) / (p3 - p2), x = W * 0.55, tilt = -0.32, len = R0 * 3.4, n = 6;
+ctx.save(); ctx.translate(x, cy); ctx.rotate(tilt);
+ctx.strokeStyle = 'rgba(236,117,82,0.85)'; ctx.lineWidth = R0 * 0.5 * (1 - k); ctx.lineCap = 'round';
+ctx.beginPath(); ctx.moveTo(-len, 0); ctx.lineTo(len, 0); ctx.stroke();
+for (let i = 0; i < n; i++) { const u = -len + (2 * len) * (i + 0.5) / n; FX.sphere(ctx, u, 0, R0 * (0.3 + 0.12 * k) * (i % 2 ? 0.85 : 1), k > 0.6 ? 'out' : 'in'); }
+ctx.restore();
 } else {
-const k = (cyc - hitT - 0.08) / (1 - hitT - 0.08);
-frag.forEach((f, i) => {
-const lane = ((i % 7) - 3) * H * 0.085;
-const speed = 1 - Math.abs((i % 7) - 3) * 0.22;
-const x = W * 0.54 + (i % 5 - 2) * 10 + k * W * 0.5 * speed;
-const y = cy + lane * Math.min(1, k * 3);
-ctx.beginPath(); ctx.arc(x, y, f.r, 0, 6.28); ctx.fillStyle = FLOW_OUT; ctx.globalAlpha = 1 - Math.max(0, k - 0.75) * 4; ctx.fill(); ctx.globalAlpha = 1;
-});
-}
-} else {
-const px = W * 0.5;
-if (cyc < hitT) {
-const k = cyc / hitT;
-const x = W * 0.15 + (px - W * 0.15) * ease(Math.min(1, k * 1.3));
-// 기포 생성·성장
+const k = (cyc - p3) / (1 - p3), fade = 1 - Math.max(0, k - 0.7) * 3.3;
 for (let i = 0; i < 6; i++) {
-const a = i * 1.047 + 0.3, d = R0 * 1.9;
-const br = Math.max(0, (k - 0.35)) * 22 * (0.7 + (i % 3) * 0.2);
-if (br > 0) { ctx.beginPath(); ctx.arc(x + Math.cos(a) * d, cy + Math.sin(a) * d, br, 0, 6.28); ctx.strokeStyle = 'rgba(200,240,255,0.85)'; ctx.lineWidth = 2; ctx.stroke(); ctx.fillStyle = 'rgba(200,240,255,0.12)'; ctx.fill(); }
+const u = -R0 * 3.4 + (R0 * 6.8) * (i + 0.5) / 6, bx0 = W * 0.55 + u * Math.cos(-0.32), by0 = cy + u * Math.sin(-0.32);
+const lane = (by0 - c.top) / c.ch, prof = 1 - Math.pow((lane - 0.5) * 2, 2) * 0.8;
+const x = bx0 + k * W * 0.55 * prof, y = by0 + (i - 2.5) * k * 6;
+FX.trail(ctx, [[x - 18 * prof, y], [x, y]], '150,215,255', R0 * 0.35, 0.5 * fade);
+FX.sphere(ctx, x, y, R0 * 0.36 * (i % 2 ? 0.85 : 1), 'out', fade);
 }
-ctx.beginPath(); ctx.arc(x, cy, R0, 0, 6.28); ctx.fillStyle = FLOW_IN; ctx.fill();
+}
 } else {
-const k = (cyc - hitT) / (1 - hitT), e = ease(Math.min(1, k * 1.5));
-if (k < 0.18) { // 기포 붕괴 섬광
-ctx.beginPath(); ctx.arc(px, cy, R0 * 2.4 * (1 - k * 3), 0, 6.28); ctx.strokeStyle = `rgba(255,255,255,${0.9 - k * 4})`; ctx.lineWidth = 4; ctx.stroke();
-ctx.beginPath(); ctx.arc(px, cy, R0 * 1.2, 0, 6.28); ctx.fillStyle = `rgba(141,235,255,${0.5 - k * 2.5})`; ctx.fill();
-}
-frag.forEach(f => {
-const x = px + Math.cos(f.a) * f.v * W * 0.24 * e;
-const y = cy + Math.sin(f.a) * f.v * H * 0.28 * e;
-ctx.beginPath(); ctx.arc(x, y, f.r, 0, 6.28); ctx.fillStyle = FLOW_OUT; ctx.globalAlpha = 1 - Math.max(0, k - 0.75) * 4; ctx.fill(); ctx.globalAlpha = 1;
+const c = channel(ctx, W, H, t, 0.3, kind), cy = c.cy, px = W * 0.5;
+const a1 = 0.22, a2 = 0.55, a3 = 0.62;
+// 저압 영역 표시
+if (cyc > a1 * 0.6 && cyc < a3) { const k = Math.min(1, (cyc - a1 * 0.6) / 0.15); ctx.save(); ctx.setLineDash([4, 6]); ctx.strokeStyle = `rgba(141,235,255,${0.35 * k})`; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(px, cy, R0 * 2.6, 0, FX.TAU); ctx.stroke(); ctx.restore(); }
+if (cyc < a3) {
+const x = lerp(W * 0.12, px, ease(Math.min(1, cyc / a1)));
+const shrink = cyc > a2 ? 1 - ease((cyc - a2) / (a3 - a2)) : 1;
+bub.forEach(b => {
+const grow = Math.max(0, Math.min(1, (cyc - a1) / (a2 - a1) * b.s * 1.4));
+const r = R0 * 0.55 * grow * shrink * (1 + 0.08 * Math.sin(t / 60 + b.ph));
+FX.bubble(ctx, x + Math.cos(b.a) * R0 * b.d, cy + Math.sin(b.a) * R0 * b.d * 0.8, r, 0.95);
 });
+FX.cluster(ctx, x, cy, R0, 31, 'in', t / 1500);
+if (cyc > a2) {
+ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+const k = (cyc - a2) / (a3 - a2);
+bub.forEach(b => { const bx = x + Math.cos(b.a) * R0 * b.d, by = cy + Math.sin(b.a) * R0 * b.d * 0.8;
+ctx.strokeStyle = `rgba(200,240,255,${0.8 * k})`; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(lerp(bx, x, k * 0.7), lerp(by, cy, k * 0.7)); ctx.stroke(); });
+ctx.restore();
+}
+} else {
+const k = (cyc - a3) / (1 - a3), e = ease(Math.min(1, k * 1.4)), fade = 1 - Math.max(0, k - 0.72) * 3.6;
+if (k < 0.25) {
+FX.glow(ctx, px, cy, R0 * (2 + k * 6), '200,240,255', 1 - k * 4);
+FX.ring(ctx, px, cy, R0 * (1 + k * 10), '220,245,255', 0.9 - k * 3.6, 2.4);
+bub.forEach(b => FX.ring(ctx, px + Math.cos(b.a) * R0 * b.d, cy + Math.sin(b.a) * R0 * b.d * 0.8, R0 * 0.2 + k * R0 * 2, '200,235,255', 0.6 - k * 2.4, 1));
+}
+frag.forEach(q => {
+const x = px + Math.cos(q.a) * q.v * W * 0.3 * e, y = cy + Math.sin(q.a) * q.v * c.ch * 0.55 * e;
+FX.sphere(ctx, x, Math.max(c.top + 4, Math.min(c.bot - 4, y)), q.r * R0 * 0.9, k < 0.08 ? 'hot' : 'out', fade);
+});
+for (let i = 0; i < 6; i++) { const ph = (k * 1.3 + i * 0.17) % 1; FX.bubble(ctx, px + (i - 2.5) * R0 * 0.8, cy + R0 * 1.2 - ph * c.ch * 0.4, 1.5 + i % 3, (1 - ph) * fade * 0.8); }
 }
 }
 }
