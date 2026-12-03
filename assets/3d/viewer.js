@@ -11,6 +11,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const DIMS = { NLM100: [583, 576, 435, 45, true], NH500: [850, 800, 1500, 600], NH8000: [3100, 1100, 2100, 2500] };
 const VIEWS = {   // 모델 좌표 기준 포인트 뷰 [대상, 카메라 오프셋, 커버 열기]
+  NH500: [
+    { id: 'core', ko: '⚙️ 핵심 구조 보기', en: '⚙️ Core structure', zh: '⚙️ 核心结构', t: [-0.02, 1.12, -0.05], c: [0.10, 0.58, 1.15], hide: true, open: true },
+  ],
   NH8000: [
     { id: 'core', ko: '⚙️ 핵심 구조 보기', en: '⚙️ Core structure', zh: '⚙️ 核心结构', t: [0.50, 0.94, 0.66], c: [0.0, 1.50, 0.85], hide: true, open: true },
   ],
@@ -18,8 +21,8 @@ const VIEWS = {   // 모델 좌표 기준 포인트 뷰 [대상, 카메라 오�
 const MODELS = {
   NLM100: { url: 'assets/3d/nlm100.glb?v=9', az: 305, el: 14,
     covers: [{ node: 'MOV_COVER', pivot: [0.162, 0.110, 0], axis: [0, 0, 1], open: -103.5 }] },
-  NH500: { url: 'assets/3d/nh500.glb?v=4', az: 25, el: 14,
-    covers: [{ node: 'MOV_LID', pivot: [0, 1.335, 0], axis: [1, 0, 0], open: -170 }] },
+  NH500: { url: 'assets/3d/nh500.glb?v=5', az: 25, el: 14,
+    covers: [{ node: 'MOV_LID', pivot: [0, 1.403, 0.25], axis: [1, 0, 0], open: -100 }] },
   NH8000: { url: 'assets/3d/nh8000.glb?v=10', az: 25, el: 16,
     covers: [{ node: 'MOV_LIDF', pivot: [0, 1.650, 0.285], axis: [1, 0, 0], open: 75 },
              { node: 'MOV_LIDB', pivot: [0, 1.650, 0.665], axis: [1, 0, 0], open: -75 }] },
