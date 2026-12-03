@@ -21,7 +21,7 @@ const VIEWS = {   // 모델 좌표 기준 포인트 뷰 [대상, 카메라 오�
 const MODELS = {
   NLM100: { url: 'assets/3d/nlm100.glb?v=9', az: 305, el: 14,
     covers: [{ node: 'MOV_COVER', pivot: [0.162, 0.110, 0], axis: [0, 0, 1], open: -103.5 }] },
-  NH500: { url: 'assets/3d/nh500.glb?v=5', az: 25, el: 14,
+  NH500: { url: 'assets/3d/nh500.glb?v=6', az: 25, el: 14,
     covers: [{ node: 'MOV_LID', pivot: [0, 1.403, 0.25], axis: [1, 0, 0], open: -100 }] },
   NH8000: { url: 'assets/3d/nh8000.glb?v=10', az: 25, el: 16,
     covers: [{ node: 'MOV_LIDF', pivot: [0, 1.650, 0.285], axis: [1, 0, 0], open: 75 },
