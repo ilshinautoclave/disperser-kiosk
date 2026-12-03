@@ -1443,7 +1443,8 @@ function ChamberScene(cv, getState) {
 let W = 0, H = 0, ins = [], outs = [], bursts = [], d = 1, spawnT = 0, lastT = 0, kind0 = null, flowA = 0, flowB = 0;
 const SR = rng(11);
 const streaks = Array.from({ length: 54 }, () => ({ u: SR(), v: SR(), l: 0.03 + SR() * 0.08, s: 0.55 + SR() * 0.9 }));
-const clear = () => { ins = []; outs = []; bursts = []; };
+let seeded = false;
+const clear = () => { ins = []; outs = []; bursts = []; seeded = false; };
 function geo(st) {
 const c = !!st.compact;
 const yc = H * (c ? 0.57 : 0.56), ph = H * (c ? 0.42 : 0.44);
@@ -1500,6 +1501,24 @@ const pN = st.p / 1500; d += (Math.pow(pN, 0.8) - d) * 0.06 * f;
 const speedIn = st.p > 0 ? (1.3 + 1.2 * pN) * g.sx : 0;
 flowA += speedIn * f; flowB += speedIn * 2.2 * f;
 const branches = isZ ? [0] : [0, 1];
+// 처음 표시될 때 관 안을 미리 채워 빈 화면 없이 시작
+if (!seeded && speedIn > 0) {
+seeded = true; d = Math.pow(pN, 0.8);
+for (let x = g.xa - 30 * g.sx; x > -20; x -= 22 * g.sx) {
+const br = Math.random() < 0.5 ? 0 : 1, ty = pathPts(g, kind, br)[0][1], k = Math.max(0, Math.min(1, (x - (g.xa - 170 * g.sx)) / (170 * g.sx)));
+ins.push({ x, y: FX.lerp(g.top + R0 + Math.random() * (g.ph - R0 * 2), ty, k * 0.8), br, seed: Math.random() * 1000 });
+}
+branches.forEach(br => {
+const ey = pathPts(g, kind, br)[3][1], kk = Math.round(1 + (isZ ? 7 : 4) * d), vx0 = 1.2 * g.sx + speedIn * 1.1;
+const n = Math.round((W - g.xb) / (22 * g.sx * vx0 / speedIn) * kk / branches.length * (isZ ? 1 : 2));
+for (let j = 0; j < n; j++) {
+const x = g.xb + Math.random() * (W - g.xb), spread = Math.min(1, (x - g.xb) / (W - g.xb) * 2.2) * g.ph * 0.5;
+const rOut = R0 * (isZ ? 1 : 0.8) * (1 - 0.8 * d);
+outs.push({ x, y: Math.max(g.top + 3, Math.min(g.bot - 3, ey + (Math.random() - 0.5) * 2 * spread)), vx: vx0 * (0.8 + Math.random() * 0.5), vy: 0,
+r: Math.max(2, rOut * (1 + (Math.random() - 0.5) * 1.1 * (1 - d))), seed: Math.random() * 1000, cl: d < 0.35, pal: d < 0.2 ? 'in' : 'out', ph: Math.random() * 6.28 });
+}
+});
+}
 FX.backdrop(ctx, W, H, g.c ? 26 : 32);
 pipeRun(ctx, 0, g.xa, g, flowA, false, pN);
 pipeRun(ctx, g.xb, W, g, flowB, true, pN);
