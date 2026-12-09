@@ -1431,36 +1431,206 @@ ctx.strokeStyle = o.border || 'rgba(141,235,255,0.45)'; ctx.lineWidth = 1.2; ctx
 if (o.shadow) { ctx.shadowColor = o.shadow; ctx.shadowBlur = 14; }
 ctx.fillStyle = o.color || '#fff'; ctx.fillText(text, x, y + 0.5); ctx.restore();
 }
+// ---------- 나노 챔버 하드웨어 (실물 사진 기반: 원통형 스테인리스 링 · 홈 · 각인 · 육각 너트) ----------
+// 정적인 부품은 화면 크기별로 한 번만 그려 캐시
+function layer() {
+let key = '', c = null;
+return (k, w, h, draw) => {
+const d = dpr(), kk = k + '|' + w + 'x' + h + '|' + d;
+if (kk !== key) {
+key = kk; c = document.createElement('canvas'); c.width = Math.round(w * d); c.height = Math.round(h * d);
+const g = c.getContext('2d'); g.setTransform(c.width / w, 0, 0, c.height / h, 0, 0); draw(g);
+}
+return c;
+};
+}
+// 선반 가공한 스테인리스 원통 — 축 방향으로 길게 맺히는 반사 띠
+function cylGrad(ctx, y0, d) {
+const g = ctx.createLinearGradient(0, y0, 0, y0 + d);
+[[0, '#262C35'], [0.05, '#5E6A80'], [0.12, '#CBD4DF'], [0.18, '#FFFFFF'], [0.25, '#BFC9D5'], [0.36, '#66728A'], [0.44, '#7F8B9C'],
+[0.53, '#A3AEBD'], [0.61, '#D2DAE3'], [0.68, '#F4F7FA'], [0.76, '#9EA9B8'], [0.88, '#505B6B'], [1, '#1E242B']].forEach(([k, c]) => g.addColorStop(k, c));
+return g;
+}
+function turnMarks(ctx, x, y, w, h, seed) {
+const R = rng(seed || 5); ctx.save(); ctx.lineWidth = 0.6;
+for (let xx = x + 0.5; xx < x + w; xx += 1.4 + R() * 1.8) {
+ctx.strokeStyle = R() < 0.5 ? `rgba(0,0,0,${0.03 + R() * 0.05})` : `rgba(255,255,255,${0.04 + R() * 0.08})`;
+ctx.beginPath(); ctx.moveTo(xx, y); ctx.lineTo(xx, y + h); ctx.stroke();
+}
+ctx.restore();
+}
+function rrx(ctx, x, y, w, h, rl, rr2) {
+rl = Math.min(rl, w / 2, h / 2); rr2 = Math.min(rr2, w / 2, h / 2);
+ctx.beginPath(); ctx.moveTo(x + rl, y); ctx.lineTo(x + w - rr2, y); ctx.arcTo(x + w, y, x + w, y + rr2, rr2); ctx.lineTo(x + w, y + h - rr2);
+ctx.arcTo(x + w, y + h, x + w - rr2, y + h, rr2); ctx.lineTo(x + rl, y + h); ctx.arcTo(x, y + h, x, y + h - rl, rl); ctx.lineTo(x, y + rl); ctx.arcTo(x, y, x + rl, y, rl); ctx.closePath();
+}
+// 그림자만 드리우기 (본체 색이 홈 사이로 비치지 않게)
+function castShadow(ctx, path, blur, oy, a = 0.55) {
+const m = ctx.getTransform(), OFF = 20000;
+ctx.save(); ctx.translate(-OFF, 0); path(); ctx.shadowColor = `rgba(0,0,0,${a})`; ctx.shadowBlur = blur * m.a; ctx.shadowOffsetX = OFF * m.a; ctx.shadowOffsetY = oy * m.d;
+ctx.fillStyle = '#000'; ctx.fill(); ctx.restore();
+}
+function halo(ctx, path, color, blur) {
+const m = ctx.getTransform(), OFF = 20000;
+ctx.save(); ctx.translate(-OFF, 0); path(); ctx.shadowColor = color; ctx.shadowBlur = blur * m.a; ctx.shadowOffsetX = OFF * m.a;
+ctx.fillStyle = '#000'; ctx.fill(); ctx.restore();
+}
+function tubeH(ctx, x0, x1, yc, d) {
+const a = Math.min(x0, x1), w = Math.abs(x1 - x0);
+ctx.fillStyle = cylGrad(ctx, yc - d / 2, d); ctx.fillRect(a, yc - d / 2, w, d);
+turnMarks(ctx, a, yc - d / 2, w, d, 9);
+ctx.strokeStyle = 'rgba(10,16,26,0.5)'; ctx.lineWidth = 1;
+ctx.beginPath(); ctx.moveTo(a, yc - d / 2 + 0.5); ctx.lineTo(a + w, yc - d / 2 + 0.5); ctx.moveTo(a, yc + d / 2 - 0.5); ctx.lineTo(a + w, yc + d / 2 - 0.5); ctx.stroke();
+}
+// 육각 그랜드 너트 (옆에서 본 모습: 면 3개 + 모따기 + V 표시)
+function hexNut(ctx, x, yc, w, h) {
+const y0 = yc - h / 2, c = Math.min(w * 0.16, h * 0.07), f = h * 0.25;
+const path = () => { ctx.beginPath(); ctx.moveTo(x + c, y0); ctx.lineTo(x + w - c, y0); ctx.lineTo(x + w, y0 + c * 1.7); ctx.lineTo(x + w, y0 + h - c * 1.7); ctx.lineTo(x + w - c, y0 + h); ctx.lineTo(x + c, y0 + h); ctx.lineTo(x, y0 + h - c * 1.7); ctx.lineTo(x, y0 + c * 1.7); ctx.closePath(); };
+castShadow(ctx, path, 8, 3, 0.5);
+ctx.save(); path(); ctx.clip();
+[[y0, f, '#5C6878', '#B3BDCA'], [y0 + f, h - 2 * f, '#F4F7FA', '#B2BCC9'], [y0 + h - f, f, '#7E899A', '#3B444F']].forEach(([fy, fh, a, b]) => {
+const g = ctx.createLinearGradient(0, fy, 0, fy + fh); g.addColorStop(0, a); g.addColorStop(1, b); ctx.fillStyle = g; ctx.fillRect(x, fy, w, fh);
+});
+brushOver(ctx, x, y0, w, h, 0.28);
+const sg = ctx.createLinearGradient(x, 0, x + w, 0); sg.addColorStop(0, 'rgba(0,0,0,0.25)'); sg.addColorStop(0.15, 'rgba(0,0,0,0)'); sg.addColorStop(0.85, 'rgba(0,0,0,0)'); sg.addColorStop(1, 'rgba(0,0,0,0.3)');
+ctx.fillStyle = sg; ctx.fillRect(x, y0, w, h);
+ctx.strokeStyle = 'rgba(20,28,40,0.5)'; ctx.lineWidth = 1;
+ctx.beginPath(); ctx.moveTo(x, y0 + f); ctx.lineTo(x + w, y0 + f); ctx.moveTo(x, y0 + h - f); ctx.lineTo(x + w, y0 + h - f); ctx.stroke();
+const vs = Math.min(w, h) * 0.13;
+ctx.fillStyle = 'rgba(32,40,52,0.7)'; ctx.beginPath(); ctx.moveTo(x + w / 2 - vs, y0 + f); ctx.lineTo(x + w / 2 + vs, y0 + f); ctx.lineTo(x + w / 2, y0 + f + vs * 1.3); ctx.closePath(); ctx.fill();
+ctx.restore();
+path(); ctx.strokeStyle = 'rgba(8,14,24,0.7)'; ctx.lineWidth = 1.1; ctx.stroke();
+}
+// 리듀서 (확대 유로 → 가는 튜브로 좁아지는 원뿔 피팅). x0 = 넓은 쪽
+function reducer(ctx, x0, x1, yc, h0, h1, fw) {
+const n = Math.max(8, Math.ceil(Math.abs(x1 - x0) / 2)), sw = (x1 - x0) / n;
+const hAt = (k) => h0 + (h1 - h0) * (0.85 * k + 0.15 * k * k);
+const path = () => { ctx.beginPath(); for (let i = 0; i <= n; i++) { const hh = hAt(i / n); ctx[i ? 'lineTo' : 'moveTo'](x0 + sw * i, yc - hh / 2); } for (let i = n; i >= 0; i--) ctx.lineTo(x0 + sw * i, yc + hAt(i / n) / 2); ctx.closePath(); };
+castShadow(ctx, path, 10, 4, 0.45);
+ctx.save(); path(); ctx.clip();
+for (let i = 0; i < n; i++) { const hh = hAt((i + 0.5) / n), xx = Math.min(x0 + sw * i, x0 + sw * (i + 1)); ctx.fillStyle = cylGrad(ctx, yc - hh / 2, hh); ctx.fillRect(xx - 0.3, yc - hh / 2, Math.abs(sw) + 0.6, hh); }
+turnMarks(ctx, Math.min(x0, x1), yc - h0 / 2, Math.abs(x1 - x0), h0, 13);
+ctx.restore();
+path(); ctx.strokeStyle = 'rgba(8,14,24,0.6)'; ctx.lineWidth = 1; ctx.stroke();
+const fx0 = x1 > x0 ? x0 - fw : x0, fh = h0 * 1.07;
+ctx.save(); rrx(ctx, fx0, yc - fh / 2, fw, fh, 2, 2); ctx.fillStyle = cylGrad(ctx, yc - fh / 2, fh); ctx.fill(); ctx.strokeStyle = 'rgba(8,14,24,0.7)'; ctx.stroke(); ctx.restore();
+}
+function engrave(ctx, text, x, y, size, rot, weight = 700) {
+ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.font = `${weight} ${size}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.fillText(text, 0.6, 0.8);
+ctx.fillStyle = 'rgba(26,32,42,0.8)'; ctx.fillText(text, 0, 0); ctx.restore();
+}
+// 나노 챔버 본체 — 엔드캡 + 링 6개, 링 사이 홈, 각인(Nano Chamber · DIAMOND · 흐름 화살표), 웨이프 홀, 렌치 플랫
+// o.win = [시작비, 끝비, 높이비] → 단면 창(절단 보기). o.inner(ctx, win) 로 창 안 내용을 그림
+function nanoChamber(ctx, x, yc, L, D, o = {}) {
+const segs = [0.085, 0.1, 0.1575, 0.1575, 0.1575, 0.1575, 0.1, 0.085], rf = [0.975, 0.99, 1, 1, 1, 1, 0.99, 0.975];
+const gw = Math.max(1.5, L * 0.006), R = D / 2;
+castShadow(ctx, () => rrx(ctx, x, yc - R, L, D, D * 0.1, D * 0.1), D * 0.14, D * 0.07, 0.55);
+if (o.gland) {  // 튜브가 들어가는 엔드 그랜드
+const gd = o.gland * 1.55, gl = Math.max(3, o.gland * 0.32);
+[[x - gl, gl], [x + L, gl]].forEach(([gx, w]) => { ctx.fillStyle = cylGrad(ctx, yc - gd / 2, gd); ctx.fillRect(gx, yc - gd / 2, w, gd); ctx.strokeStyle = 'rgba(8,14,24,0.6)'; ctx.lineWidth = 1; ctx.strokeRect(gx, yc - gd / 2, w, gd); });
+}
+let xx = x; const xs = [];
+segs.forEach((s, i) => {
+const w = s * L, r = rf[i] * R, last = i === segs.length - 1;
+const x0 = xx + (i ? gw / 2 : 0), x1 = xx + w - (last ? 0 : gw / 2);
+xs.push([xx, xx + w]);
+rrx(ctx, x0, yc - r, x1 - x0, r * 2, i === 0 ? D * 0.1 : D * 0.025, last ? D * 0.1 : D * 0.025);
+ctx.save(); ctx.fillStyle = cylGrad(ctx, yc - r, r * 2); ctx.fill(); ctx.clip();
+turnMarks(ctx, x0, yc - r, x1 - x0, r * 2, 20 + i);
+ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(x0, yc - r, 0.9, r * 2);
+ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(x1 - 0.9, yc - r, 0.9, r * 2);
+ctx.restore();
+if (!last) {  // 링 사이 홈
+const bx = xx + w, gr = R * 0.94;
+ctx.fillStyle = cylGrad(ctx, yc - gr, gr * 2); ctx.fillRect(bx - gw / 2, yc - gr, gw, gr * 2);
+ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(bx - gw / 2, yc - gr, gw, gr * 2);
+}
+xx += w;
+});
+rrx(ctx, x, yc - R, L, D, D * 0.1, D * 0.1); ctx.strokeStyle = 'rgba(8,14,24,0.55)'; ctx.lineWidth = 1; ctx.stroke();
+let win = null;
+if (o.win) {
+const [f0, f1, hf] = o.win, wx = x + f0 * L, ww = (f1 - f0) * L, wh = hf * D, wy = yc - wh / 2, wr = Math.min(9, wh * 0.1);
+win = { x: wx, y: wy, w: ww, h: wh, r: wr };
+ctx.save(); rr(ctx, wx, wy, ww, wh, wr); ctx.clip();
+const sg = ctx.createLinearGradient(0, wy, 0, wy + wh); sg.addColorStop(0, '#87929F'); sg.addColorStop(0.5, '#A6AFBB'); sg.addColorStop(1, '#7E8996');
+ctx.fillStyle = sg; ctx.fillRect(wx, wy, ww, wh);
+ctx.strokeStyle = 'rgba(40,50,66,0.15)'; ctx.lineWidth = 1; ctx.beginPath();
+for (let k = -wh; k < ww; k += 7) { ctx.moveTo(wx + k, wy + wh); ctx.lineTo(wx + k + wh, wy); } ctx.stroke();
+if (o.inner) o.inner(ctx, win);
+const tg = ctx.createLinearGradient(0, wy, 0, wy + 16); tg.addColorStop(0, 'rgba(0,0,0,0.55)'); tg.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = tg; ctx.fillRect(wx, wy, ww, 16);
+const lg = ctx.createLinearGradient(wx, 0, wx + 10, 0); lg.addColorStop(0, 'rgba(0,0,0,0.4)'); lg.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = lg; ctx.fillRect(wx, wy, 10, wh);
+const rg = ctx.createLinearGradient(wx + ww - 10, 0, wx + ww, 0); rg.addColorStop(0, 'rgba(0,0,0,0)'); rg.addColorStop(1, 'rgba(0,0,0,0.3)'); ctx.fillStyle = rg; ctx.fillRect(wx + ww - 10, wy, 10, wh);
+ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(wx, wy + wh - 1.5, ww, 1.5);
+ctx.restore();
+rr(ctx, wx, wy, ww, wh, wr); ctx.strokeStyle = 'rgba(8,14,24,0.85)'; ctx.lineWidth = 1.6; ctx.stroke();
+rr(ctx, wx - 1.5, wy - 1.5, ww + 3, wh + 3, wr + 1.5); ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 1; ctx.stroke();
+}
+if (o.text !== false && L > 150) {
+const fs = Math.max(7, Math.min((xs[1][1] - xs[1][0]) * 0.36, D * 0.075));
+engrave(ctx, 'Nano Chamber', (xs[1][0] + xs[1][1]) / 2, yc, fs, -Math.PI / 2);
+engrave(ctx, 'DIAMOND', (xs[6][0] + xs[6][1]) / 2, yc, fs * 0.9, -Math.PI / 2, 600);
+const topY = win ? (yc - R + win.y) / 2 : yc - R * 0.6, botY = win ? (win.y + win.h + yc + R) / 2 : yc + R * 0.6;
+// 흐름 방향 화살표 (실물처럼 몸통에 각인)
+const ax = (xs[3][0] + xs[3][1]) / 2, al = (xs[3][1] - xs[3][0]) * 0.32, ah = Math.max(3, D * 0.03);
+[[0.6, 0.8, 'rgba(255,255,255,0.4)'], [0, 0, 'rgba(26,32,42,0.8)']].forEach(([dx, dy, col]) => {
+ctx.strokeStyle = col; ctx.lineWidth = Math.max(1, D * 0.008); ctx.beginPath();
+ctx.moveTo(ax - al + dx, topY - ah * 0.45 + dy); ctx.lineTo(ax + al - ah * 1.2 + dx, topY - ah * 0.45 + dy);
+ctx.moveTo(ax - al + dx, topY + ah * 0.45 + dy); ctx.lineTo(ax + al - ah * 1.2 + dx, topY + ah * 0.45 + dy);
+ctx.moveTo(ax + al - ah * 2 + dx, topY - ah * 1.4 + dy); ctx.lineTo(ax + al + dx, topY + dy); ctx.lineTo(ax + al - ah * 2 + dx, topY + ah * 1.4 + dy); ctx.stroke();
+});
+// 웨이프 홀
+const hole = (hx, hy) => { const r = Math.max(1.5, D * 0.02); ctx.fillStyle = '#11161D'; ctx.beginPath(); ctx.arc(hx, hy, r, 0, TAU); ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(hx, hy, r + 0.6, 0.2, Math.PI - 0.2); ctx.stroke(); };
+hole((xs[2][0] + xs[2][1]) / 2, botY); hole((xs[5][0] + xs[5][1]) / 2, topY);
+// 렌치 플랫 (사각 홈)
+const fwx = xs[4][0] + (xs[4][1] - xs[4][0]) * 0.18, fww = (xs[4][1] - xs[4][0]) * 0.5, fhh = Math.max(3, (yc + R - botY) * 0.65);
+const fg = ctx.createLinearGradient(0, botY - fhh / 2, 0, botY + fhh / 2); fg.addColorStop(0, '#7E8999'); fg.addColorStop(0.5, '#B4BDC9'); fg.addColorStop(1, '#6D7888');
+ctx.fillStyle = fg; ctx.fillRect(fwx, botY - fhh / 2, fww, fhh);
+ctx.strokeStyle = 'rgba(10,16,26,0.55)'; ctx.lineWidth = 1; ctx.strokeRect(fwx + 0.5, botY - fhh / 2 + 0.5, fww - 1, fhh - 1);
+}
+return win;
+}
 const lerp = (a, b, k) => a + (b - a) * k;
 const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 const easeIn = (x) => Math.pow(Math.min(1, Math.max(0, x)), 2);
-return { FONT, TAU, fit, rr, sphere, cluster, bubble, glow, ring, trail, bolt, steelBlock, steelStrip, fitting, brushOver, backdrop, label, lerp, ease, easeIn };
+return { FONT, TAU, fit, rr, sphere, cluster, bubble, glow, ring, trail, bolt, steelBlock, steelStrip, fitting, brushOver, backdrop, label, lerp, ease, easeIn, layer, cylGrad, tubeH, hexNut, reducer, nanoChamber, castShadow, halo, rrx };
 })();
 /* =========================================================
 인터랙션 챔버 장면 — 시뮬레이터 · 챔버 타입 카드 공용
+실물 외형: 원통형 나노 챔버 + 양쪽 튜브 · 육각 너트 · 리듀서, 가운데 단면 창으로 내부 유로(Z/Y)를 보여줌
 getState() => { p: 0~1500, kind: 'z'|'y', compact: bool }
 ========================================================= */
 function ChamberScene(cv, getState) {
-let W = 0, H = 0, ins = [], outs = [], bursts = [], d = 1, spawnT = 0, lastT = 0, kind0 = null, flowA = 0, flowB = 0;
+let W = 0, H = 0, ins = [], outs = [], bursts = [], d = 1, spawnT = 0, lastT = 0, kind0 = null, flowA = 0, flowB = 0, seeded = false;
 const SR = rng(11);
 const streaks = Array.from({ length: 54 }, () => ({ u: SR(), v: SR(), l: 0.03 + SR() * 0.08, s: 0.55 + SR() * 0.9 }));
-let seeded = false;
+const hw = FX.layer();
 const clear = () => { ins = []; outs = []; bursts = []; seeded = false; };
 function geo(st) {
-const c = !!st.compact;
-const yc = H * (c ? 0.57 : 0.56), ph = H * (c ? 0.42 : 0.44);
-const xa = W * (c ? 0.28 : 0.33), xb = W * (c ? 0.72 : 0.63);
-return { c, yc, ph, xa, xb, top: yc - ph / 2, bot: yc + ph / 2, cw: Math.max(10, ph * 0.1), wall: Math.max(7, ph * 0.06),
-R0: Math.max(6, ph * 0.062), bTop: yc - ph * 0.7, bH: ph * 1.4, sx: W / 980, sy: H / 545 };
+const c = !!st.compact, sx = W / 980, sy = H / 545;
+const yc = H * (c ? 0.6 : 0.55);
+const D = Math.min(H * (c ? 0.46 : 0.37), W * 0.24);
+const L = Math.min(W * (c ? 0.42 : 0.38), D * 2.15);
+const cx = W * (c ? 0.5 : 0.45), xa = cx - L / 2, xb = cx + L / 2;
+const td = D * 0.17, nutW = D * 0.17, nutH = D * 0.42, tubeL = D * 0.1, redL = D * 0.24;
+const ph = Math.min(H * (c ? 0.3 : 0.28), D * 0.78), wall = Math.max(5, ph * 0.06), fw = Math.max(4, ph * 0.05);
+const xr1 = xa - tubeL - nutW, xr0 = xr1 - redL, xs1 = xb + tubeL + nutW, xo0 = xs1 + redL;
+const win = { x: xa + L * 0.185, w: L * 0.63, h: D * 0.62 }; win.y = yc - win.h / 2; win.r = Math.min(9, win.h * 0.1);
+return { c, sx, sy, yc, D, L, xa, xb, td, nutW, nutH, ph, wall, fw, xr0, xr1, xs1, xo0, win,
+off: win.h * 0.28, cw: Math.max(6, win.h * 0.12), top: yc - ph / 2, bot: yc + ph / 2, R0: Math.max(4, ph * 0.085) };
 }
 function pathPts(g, kind, br) {
-const L = g.xb - g.xa;
-if (kind === 'z') { const off = g.ph * 0.22, x1 = g.xa + L * 0.5; return [[g.xa, g.yc - off], [x1, g.yc - off], [x1, g.yc + off], [g.xb, g.yc + off]]; }
-const off = g.ph * 0.27, x1 = g.xa + L * 0.4, sg = br ? 1 : -1;
-return [[g.xa, g.yc], [x1, g.yc], [x1, g.yc + sg * off], [g.xb, g.yc + sg * off]];
+const { win, yc, off } = g, a0 = g.xr0 - g.fw, b0 = g.xo0 + g.fw, ww = win.w;
+if (kind === 'z') {
+const a = win.x + ww * 0.14, m = win.x + ww * 0.5, b = win.x + ww * 0.86;
+return [[a0, yc], [a, yc], [a, yc - off], [m, yc - off], [m, yc + off], [b, yc + off], [b, yc], [b0, yc]];
+}
+const a = win.x + ww * 0.24, b = win.x + ww * 0.76, sg = br ? 1 : -1;
+return [[a0, yc], [a, yc], [a, yc + sg * off], [b, yc + sg * off], [b, yc], [b0, yc]];
 }
 const seg = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
-function pathLen(p) { let l = 0; for (let i = 1; i < p.length; i++) l += seg(p[i - 1], p[i]); return l; }
+function cum(p) { const c = [0]; for (let i = 1; i < p.length; i++) c.push(c[i - 1] + seg(p[i - 1], p[i])); return c; }
 function posAt(p, s) {
 for (let i = 1; i < p.length; i++) { const l = seg(p[i - 1], p[i]); if (s <= l) return [p[i - 1][0] + (p[i][0] - p[i - 1][0]) * s / l, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * s / l]; s -= l; }
 return p[p.length - 1];
@@ -1481,7 +1651,6 @@ const y = g.top + g.ph * (0.07 + 0.86 * s.v);
 ctx.strokeStyle = `rgba(${out ? '150,215,255' : '150,200,240'},${(0.08 + 0.22 * pN) * prof})`; ctx.lineWidth = out ? 1.6 : 1.3;
 ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + len, y); ctx.stroke();
 });
-// 관 안쪽 그림자
 const sh = ctx.createLinearGradient(0, g.top, 0, g.bot);
 sh.addColorStop(0, 'rgba(0,0,0,0.45)'); sh.addColorStop(0.12, 'rgba(0,0,0,0)'); sh.addColorStop(0.88, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.5)');
 ctx.fillStyle = sh; ctx.fillRect(x0, g.top, span, g.ph);
@@ -1492,113 +1661,125 @@ function droplet(ctx, x, y, r, t, seed) {
 const w = Math.sin(t / 170 + seed) * 0.07;
 ctx.save(); ctx.translate(x, y); ctx.scale(1 + w, 1 - w); FX.sphere(ctx, 0, 0, r, 'in'); ctx.restore();
 }
+// 정적 하드웨어 (리듀서 · 너트 · 튜브 · 챔버 본체 · 단면 속 가공 유로)
+function drawHardware(ctx, g, kind) {
+const branches = kind === 'z' ? [0] : [0, 1];
+const hIn = g.ph + g.wall * 2;
+FX.tubeH(ctx, g.xr1, g.xa, g.yc, g.td); FX.tubeH(ctx, g.xb, g.xs1, g.yc, g.td);
+FX.reducer(ctx, g.xr0, g.xr1, g.yc, hIn, g.td * 1.3, g.fw);
+FX.reducer(ctx, g.xo0, g.xs1, g.yc, hIn, g.td * 1.3, g.fw);
+FX.hexNut(ctx, g.xr1, g.yc, g.nutW, g.nutH); FX.hexNut(ctx, g.xs1 - g.nutW, g.yc, g.nutW, g.nutH);
+FX.nanoChamber(ctx, g.xa, g.yc, g.L, g.D, { win: [0.185, 0.815, 0.62], gland: g.td, text: g.L > 200, inner: (c2, w) => {
+// 인터랙션 모듈(인서트) 영역
+const p0 = pathPts(g, kind, 0), ia = p0[1][0] - g.cw * 1.3, ib = (kind === 'z' ? p0[5][0] : p0[3][0]) + g.cw * 1.3;
+FX.rr(c2, ia, g.yc - g.off - g.cw * 1.4, ib - ia, (g.off + g.cw * 1.4) * 2, 4);
+const ig = c2.createLinearGradient(0, g.yc - g.off, 0, g.yc + g.off); ig.addColorStop(0, '#7F8B9D'); ig.addColorStop(1, '#6A7689');
+c2.fillStyle = ig; c2.fill(); c2.strokeStyle = 'rgba(25,34,48,0.55)'; c2.lineWidth = 1; c2.stroke();
+const trace = (br, dx = 0, dy = 0) => { const pts = pathPts(g, kind, br); c2.beginPath(); pts.forEach((q, i) => c2[i ? 'lineTo' : 'moveTo'](q[0] + dx, q[1] + dy)); };
+c2.lineJoin = 'miter'; c2.lineCap = 'butt';
+branches.forEach(br => { trace(br, 1.2, 1.6); c2.strokeStyle = 'rgba(255,255,255,0.5)'; c2.lineWidth = g.cw + 6; c2.stroke(); });
+branches.forEach(br => { trace(br); c2.strokeStyle = '#1B2433'; c2.lineWidth = g.cw + 5; c2.stroke(); });
+branches.forEach(br => { trace(br); c2.strokeStyle = '#030A16'; c2.lineWidth = g.cw; c2.stroke(); });
+} });
+}
 function frame(t) {
 const [w, h, ctx] = FX.fit(cv); if (!w) return;
 if (w !== W || h !== H) { W = w; H = h; clear(); }
 const st = getState(); if (st.kind !== kind0) { kind0 = st.kind; clear(); }
 const f = Math.min(3, lastT ? (t - lastT) / 16.67 : 1); lastT = t;
-const g = geo(st), kind = st.kind, isZ = kind === 'z', R0 = g.R0;
+const g = geo(st), kind = st.kind, isZ = kind === 'z', R0 = g.R0, win = g.win;
 const pN = st.p / 1500; d += (Math.pow(pN, 0.8) - d) * 0.06 * f;
 const speedIn = st.p > 0 ? (1.3 + 1.2 * pN) * g.sx : 0;
 flowA += speedIn * f; flowB += speedIn * 2.2 * f;
 const branches = isZ ? [0] : [0, 1];
+const laneEnd = g.xr0 - g.fw, outX = g.xo0 + g.fw, conv = 130 * g.sx;
 // 처음 표시될 때 관 안을 미리 채워 빈 화면 없이 시작
 if (!seeded && speedIn > 0) {
 seeded = true; d = Math.pow(pN, 0.8);
-for (let x = g.xa - 30 * g.sx; x > -20; x -= 22 * g.sx) {
-const br = Math.random() < 0.5 ? 0 : 1, ty = pathPts(g, kind, br)[0][1], k = Math.max(0, Math.min(1, (x - (g.xa - 170 * g.sx)) / (170 * g.sx)));
-ins.push({ x, y: FX.lerp(g.top + R0 + Math.random() * (g.ph - R0 * 2), ty, k * 0.8), br, seed: Math.random() * 1000 });
+for (let x = laneEnd - 30 * g.sx; x > -20; x -= 22 * g.sx) {
+const k = Math.max(0, Math.min(1, (x - (laneEnd - conv)) / conv));
+ins.push({ x, y: FX.lerp(g.top + R0 + Math.random() * (g.ph - R0 * 2), g.yc, k * 0.8), br: Math.random() < 0.5 ? 0 : 1, seed: Math.random() * 1000 });
 }
-branches.forEach(br => {
-const ey = pathPts(g, kind, br)[3][1], kk = Math.round(1 + (isZ ? 7 : 4) * d), vx0 = 1.2 * g.sx + speedIn * 1.1;
-const n = Math.round((W - g.xb) / (22 * g.sx * vx0 / speedIn) * kk / branches.length * (isZ ? 1 : 2));
+const kk = isZ ? Math.round(1 + 7 * d) : 2 * Math.round(1 + 4 * d), vx0 = 1.2 * g.sx + speedIn * 1.1;
+const n = Math.round((W - outX) / (22 * g.sx * vx0 / speedIn) * kk);
 for (let j = 0; j < n; j++) {
-const x = g.xb + Math.random() * (W - g.xb), spread = Math.min(1, (x - g.xb) / (W - g.xb) * 2.2) * g.ph * 0.5;
+const x = outX + Math.random() * (W - outX), spread = Math.min(1, (x - outX) / (W - outX) * 2.2) * g.ph * 0.5;
 const rOut = R0 * (isZ ? 1 : 0.8) * (1 - 0.8 * d);
-outs.push({ x, y: Math.max(g.top + 3, Math.min(g.bot - 3, ey + (Math.random() - 0.5) * 2 * spread)), vx: vx0 * (0.8 + Math.random() * 0.5), vy: 0,
+outs.push({ x, y: Math.max(g.top + 3, Math.min(g.bot - 3, g.yc + (Math.random() - 0.5) * 2 * spread)), vx: vx0 * (0.8 + Math.random() * 0.5), vy: 0,
 r: Math.max(2, rOut * (1 + (Math.random() - 0.5) * 1.1 * (1 - d))), seed: Math.random() * 1000, cl: d < 0.35, pal: d < 0.2 ? 'in' : 'out', ph: Math.random() * 6.28 });
 }
-});
 }
 FX.backdrop(ctx, W, H, g.c ? 26 : 32);
-pipeRun(ctx, 0, g.xa, g, flowA, false, pN);
-pipeRun(ctx, g.xb, W, g, flowB, true, pN);
-// 입자 생성 · 투입관 이동
-if (speedIn > 0) { spawnT += speedIn * f; if (spawnT > 22 * g.sx) { spawnT = 0; if (ins.length < 40) ins.push({ x: -20, y: g.top + R0 + Math.random() * (g.ph - R0 * 2), br: Math.random() < 0.5 ? 0 : 1, seed: Math.random() * 1000 }); } }
+pipeRun(ctx, 0, laneEnd + 1, g, flowA, false, pN);
+pipeRun(ctx, outX - 1, W, g, flowB, true, pN);
+// 입자 생성 · 투입관 이동 (리듀서 쪽으로 모이며 들어감)
+if (speedIn > 0) { spawnT += speedIn * f; if (spawnT > 22 * g.sx) { spawnT = 0; if (ins.length < 44) ins.push({ x: -20, y: g.top + R0 + Math.random() * (g.ph - R0 * 2), br: Math.random() < 0.5 ? 0 : 1, seed: Math.random() * 1000 }); } }
 for (const p of ins) {
 if (p.s !== undefined) continue;
 p.x += speedIn * f;
-const ty = pathPts(g, kind, p.br)[0][1];
-if (p.x > g.xa - 170 * g.sx && speedIn > 0) p.y += (ty - p.y) * 0.07 * f;
+if (p.x > laneEnd - conv && speedIn > 0) p.y += (g.yc - p.y) * 0.075 * f;
 if (isZ) FX.cluster(ctx, p.x, p.y, R0, p.seed, 'in', t / 1500 + p.seed);
 else droplet(ctx, p.x, p.y, R0 * 0.9, t, p.seed);
-if (p.x >= g.xa) { p.s = 0; p.tr = []; }
+if (p.x >= laneEnd) { p.s = 0; p.tr = []; }
 }
-// 챔버 블록
-const bx = g.xa - 4, bw = g.xb - g.xa + 8;
-FX.steelBlock(ctx, bx, g.bTop, bw, g.bH, 16 * Math.min(1, g.sx + 0.2));
-// 판 홈 (엔그레이빙)
-ctx.strokeStyle = 'rgba(40,52,70,0.35)'; ctx.lineWidth = 1;
-ctx.strokeRect(bx + bw * 0.06, g.bTop + g.bH * 0.06, bw * 0.88, g.bH * 0.88);
-// 연결 피팅
-const fw = Math.max(10, 16 * g.sx), fh = g.ph + g.wall * 2 + 10;
-FX.fitting(ctx, g.xa - fw - 2, g.yc - fh / 2, fw, fh, true);
-FX.fitting(ctx, g.xb + 2, g.yc - fh / 2, fw, fh, true);
-// 채널 (가공 홈)
-const trace = (br, dx = 0, dy = 0) => { const pts = pathPts(g, kind, br); ctx.beginPath(); pts.forEach((q, i) => ctx[i ? 'lineTo' : 'moveTo'](q[0] + dx, q[1] + dy)); };
-ctx.lineJoin = 'miter'; ctx.lineCap = 'butt';
-branches.forEach(br => { trace(br, 1.2, 1.6); ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = g.cw + 7; ctx.stroke(); });
-branches.forEach(br => { trace(br); ctx.strokeStyle = '#1B2433'; ctx.lineWidth = g.cw + 6; ctx.stroke(); });
-branches.forEach(br => { trace(br); ctx.strokeStyle = '#030A16'; ctx.lineWidth = g.cw; ctx.stroke(); });
-// 유체 코어 (압력에 비례해 빛남)
-ctx.save(); ctx.globalCompositeOperation = 'lighter';
-branches.forEach(br => { trace(br); ctx.strokeStyle = `rgba(80,170,255,${0.12 + 0.4 * pN})`; ctx.lineWidth = g.cw * 0.7; ctx.shadowColor = '#5BC8FF'; ctx.shadowBlur = 16 * pN; ctx.stroke(); });
+// 챔버 하드웨어 (캐시)
+ctx.drawImage(hw(kind + (g.c ? 'c' : 'n'), W, H, (lc) => drawHardware(lc, g, kind)), 0, 0, W, H);
+// 단면 창 안 — 유체 코어 · 입자 · 충돌
+ctx.save(); FX.rr(ctx, win.x, win.y, win.w, win.h, win.r); ctx.clip();
+const trace = (br) => { const pts = pathPts(g, kind, br); ctx.beginPath(); pts.forEach((q, i) => ctx[i ? 'lineTo' : 'moveTo'](q[0], q[1])); };
+ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineJoin = 'miter';
+branches.forEach(br => { trace(br); ctx.strokeStyle = `rgba(80,170,255,${0.12 + 0.4 * pN})`; ctx.lineWidth = g.cw * 0.7; ctx.shadowColor = '#5BC8FF'; ctx.shadowBlur = 14 * pN; ctx.stroke(); });
 ctx.shadowBlur = 0;
 if (pN > 0) branches.forEach(br => {
 trace(br); ctx.setLineDash([g.cw * 0.9, g.cw * 1.4]); ctx.lineDashOffset = -flowB * 1.4;
-ctx.strokeStyle = `rgba(225,248,255,${0.75 * pN})`; ctx.lineWidth = Math.max(1.5, g.cw * 0.2); ctx.lineCap = 'round'; ctx.stroke(); ctx.setLineDash([]);
+ctx.strokeStyle = `rgba(225,248,255,${0.75 * pN})`; ctx.lineWidth = Math.max(1.4, g.cw * 0.2); ctx.lineCap = 'round'; ctx.stroke(); ctx.setLineDash([]);
 });
 ctx.restore();
-// 충돌 · 전단 지점
-const pul = 0.75 + 0.25 * Math.sin(t / 140);
-{ const p0 = pathPts(g, kind, 0);
-const hot = isZ ? [p0[1], p0[2]] : [[p0[1][0] + g.cw * 0.4, g.yc]];
-hot.forEach(([hx, hy]) => { FX.glow(ctx, hx, hy, g.cw * (1.6 + 1.6 * pN), '120,205,255', 0.38 * pN * pul); FX.glow(ctx, hx, hy, g.cw * 0.7, '255,235,210', 0.45 * pN * pul); }); }
-// 출구 제트
-if (pN > 0) branches.forEach(br => {
-const ey = pathPts(g, kind, br)[3][1], L = (g.c ? 150 : 250) * pN * g.sx, sp = (g.c ? 30 : 50) * pN * g.sy;
-ctx.save(); ctx.globalCompositeOperation = 'lighter';
-const jg = ctx.createLinearGradient(g.xb, 0, g.xb + L, 0);
-jg.addColorStop(0, `rgba(130,210,255,${0.5 * pN})`); jg.addColorStop(1, 'rgba(130,210,255,0)');
-ctx.fillStyle = jg; ctx.beginPath(); ctx.moveTo(g.xb, ey - g.cw * 0.45); ctx.lineTo(g.xb + L, ey - sp); ctx.lineTo(g.xb + L, ey + sp); ctx.lineTo(g.xb, ey + g.cw * 0.45); ctx.fill();
-ctx.restore();
-});
-// 채널 속 입자
+const p0 = pathPts(g, kind, 0), cz = cum(p0), pul = 0.75 + 0.25 * Math.sin(t / 140);
+const hot = isZ ? [p0[3], p0[4]] : [[p0[1][0] + g.cw * 0.4, g.yc], [p0[4][0] - g.cw * 0.4, g.yc]];
+hot.forEach(([hx, hy]) => { FX.glow(ctx, hx, hy, g.cw * (1.6 + 1.6 * pN), '120,205,255', 0.4 * pN * pul); FX.glow(ctx, hx, hy, g.cw * 0.7, '255,235,210', 0.45 * pN * pul); });
+const imp1 = isZ ? cz[3] : cz[1], imp2 = isZ ? cz[4] : cz[4], len = cz[cz.length - 1];
 for (let i = ins.length - 1; i >= 0; i--) {
 const p = ins[i]; if (p.s === undefined) continue;
-let pts = pathPts(g, kind, p.br); const len = pathLen(pts), c1 = seg(pts[0], pts[1]), c2 = c1 + seg(pts[1], pts[2]);
+const pts = pathPts(g, kind, p.br), cc = cum(pts);
 const s0 = p.s; p.s += speedIn * 3.2 * f;
-if (isZ) {
-if (s0 < c1 && p.s >= c1) bursts.push({ x: pts[1][0], y: pts[1][1], a: 1, r: R0 * 0.7 });
-if (s0 < c2 && p.s >= c2) bursts.push({ x: pts[2][0], y: pts[2][1], a: 1, r: R0 * 0.6 });
-} else if (!p.split && p.s >= c1) {
-p.split = true; p.br = 0; pts = pathPts(g, kind, 0);
-ins.push({ x: p.x, y: p.y, s: p.s, br: 1, split: true, seed: p.seed + 500, tr: p.tr.slice() });
-bursts.push({ x: pts[1][0] + g.cw * 0.4, y: g.yc, a: 1, r: R0 });
+if (isZ) { [3, 4].forEach(k => { if (s0 < cc[k] && p.s >= cc[k]) bursts.push({ x: pts[k][0], y: pts[k][1], a: 1, r: R0 * 0.62 }); }); }
+else {
+if (!p.split && p.s >= cc[1]) { p.split = true; p.br = 0; ins.push({ x: p.x, y: p.y, s: p.s, br: 1, split: true, seed: p.seed + 500, tr: p.tr.slice() }); bursts.push({ x: pts[1][0] + g.cw * 0.4, y: g.yc, a: 1, r: R0 * 0.8 }); }
+if (p.br === 0 && s0 < cc[4] && p.s >= cc[4]) bursts.push({ x: pts[4][0] - g.cw * 0.4, y: g.yc, a: 1, r: R0 * 0.95 });
 }
 if (p.s >= len) {
-const ey = pts[3][1];
 const k = Math.round(1 + (p.split ? 4 : 7) * d), rOut = R0 * (p.split ? 0.8 : 1) * (1 - 0.8 * d);
-for (let j = 0; j < k; j++) outs.push({ x: g.xb + Math.random() * 6, y: ey + (Math.random() - 0.5) * 8, vx: 1.2 * g.sx + speedIn * (0.8 + Math.random() * 0.6), vy: (Math.random() - 0.5) * (1.2 + 1.8 * pN) * g.sy, r: Math.max(2, rOut * (1 + (Math.random() - 0.5) * 1.1 * (1 - d))), seed: p.seed + j, cl: d < 0.35, pal: d < 0.2 ? 'in' : 'out', ph: Math.random() * 6.28 });
+for (let j = 0; j < k; j++) outs.push({ x: outX + Math.random() * 6, y: g.yc + (Math.random() - 0.5) * 8, vx: 1.2 * g.sx + speedIn * (0.8 + Math.random() * 0.6), vy: (Math.random() - 0.5) * (1.2 + 1.8 * pN) * g.sy, r: Math.max(2, rOut * (1 + (Math.random() - 0.5) * 1.1 * (1 - d))), seed: p.seed + j, cl: d < 0.35, pal: d < 0.2 ? 'in' : 'out', ph: Math.random() * 6.28 });
 ins.splice(i, 1); continue;
 }
 const [x, y] = posAt(pts, p.s);
-p.tr.push([x, y]); if (p.tr.length > 8) p.tr.shift();
-const mix = Math.min(1, p.s / len), hotC = mix < 0.55;
-FX.trail(ctx, p.tr, hotC ? '255,150,120' : '130,210,255', R0 * 0.75, 0.7);
-FX.sphere(ctx, x, y, FX.lerp(R0 * 0.62, R0 * 0.38, mix) * (p.split ? 0.85 : 1), hotC ? 'in' : 'out');
+if (x < win.x - 4 || x > win.x + win.w + 4) { p.tr = []; continue; }
+p.tr.push([x, y]); if (p.tr.length > 9) p.tr.shift();
+const before = p.s < imp1, after = p.s >= imp2;
+FX.trail(ctx, p.tr, before ? '255,150,120' : '130,210,255', R0 * 0.7, 0.7);
+if (before) FX.sphere(ctx, x, y, R0 * (p.split ? 0.5 : 0.6), 'in');
+else {
+const n = after ? 3 : 2, rr0 = R0 * (after ? 0.3 : 0.4);
+for (let j = 0; j < n; j++) { const q = p.tr[Math.max(0, p.tr.length - 1 - j * 3)]; FX.sphere(ctx, q[0], q[1], rr0 * (1 - j * 0.12), 'out'); }
 }
-// 배출 입자
+}
+for (let i = bursts.length - 1; i >= 0; i--) {
+const b = bursts[i];
+FX.glow(ctx, b.x, b.y, b.r * (2.2 + (1 - b.a) * 3), '255,215,170', b.a * 0.9);
+FX.ring(ctx, b.x, b.y, b.r * (1 + (1 - b.a) * 3.2), '200,235,255', b.a * 0.8, 1.6);
+b.a -= 0.07 * f; if (b.a <= 0) bursts.splice(i, 1);
+}
+ctx.restore();
+// 출구 제트 + 배출 입자
+if (pN > 0) {
+const L = (g.c ? 110 : 200) * pN * g.sx, sp = Math.min(g.ph * 0.45, (g.c ? 26 : 46) * pN * g.sy);
+ctx.save(); ctx.globalCompositeOperation = 'lighter';
+const jg = ctx.createLinearGradient(outX, 0, outX + L, 0);
+jg.addColorStop(0, `rgba(130,210,255,${0.5 * pN})`); jg.addColorStop(1, 'rgba(130,210,255,0)');
+ctx.fillStyle = jg; ctx.beginPath(); ctx.moveTo(outX, g.yc - g.td * 0.4); ctx.lineTo(outX + L, g.yc - sp); ctx.lineTo(outX + L, g.yc + sp); ctx.lineTo(outX, g.yc + g.td * 0.4); ctx.fill();
+ctx.restore();
+}
 for (let i = outs.length - 1; i >= 0; i--) {
 const o = outs[i];
 if (speedIn > 0) { o.x += o.vx * f; o.y += o.vy * f + Math.sin(t / 260 + o.ph) * 0.12; o.vy *= Math.pow(0.985, f); }
@@ -1609,23 +1790,16 @@ if (o.cl && o.r > 5) FX.cluster(ctx, o.x, o.y, o.r, o.seed, o.pal, o.ph);
 else FX.sphere(ctx, o.x, o.y, o.r, o.pal);
 }
 if (outs.length > 420) outs.splice(0, outs.length - 420);
-// 충돌 섬광
-for (let i = bursts.length - 1; i >= 0; i--) {
-const b = bursts[i];
-FX.glow(ctx, b.x, b.y, b.r * (2.2 + (1 - b.a) * 3), '255,215,170', b.a * 0.9);
-FX.ring(ctx, b.x, b.y, b.r * (1 + (1 - b.a) * 3.2), '200,235,255', b.a * 0.8, 1.6);
-b.a -= 0.07 * f; if (b.a <= 0) bursts.splice(i, 1);
-}
 // 라벨
-const cx = (g.xa + g.xb) / 2;
+const cx = (g.xa + g.xb) / 2, ty = g.yc - g.D / 2;
 if (g.c) {
-FX.label(ctx, isZ ? 'Nano Chamber (Z-Type)' : 'Nano Chamber (Y-Type)', cx, g.bTop - 22 * Math.max(0.8, g.sy), { size: 17, color: isZ ? '#FFB0A0' : '#FFD98F', border: isZ ? 'rgba(255,138,138,0.6)' : 'rgba(255,205,122,0.6)' });
-FX.label(ctx, 'IN', g.xa * 0.45, g.bot + g.wall + 18, { size: 13, color: '#FFB39C', bg: false });
-FX.label(ctx, 'OUT', g.xb + (W - g.xb) * 0.55, g.bot + g.wall + 18, { size: 13, color: '#9ED4FF', bg: false });
+FX.label(ctx, isZ ? 'Nano Chamber (Z-Type)' : 'Nano Chamber (Y-Type)', cx, ty - 20 * Math.max(0.8, g.sy), { size: 16, color: isZ ? '#FFB0A0' : '#FFD98F', border: isZ ? 'rgba(255,138,138,0.6)' : 'rgba(255,205,122,0.6)' });
+FX.label(ctx, 'IN', laneEnd * 0.5, g.bot + g.wall + 16, { size: 13, color: '#FFB39C', bg: false });
+FX.label(ctx, 'OUT', (outX + W) / 2, g.bot + g.wall + 16, { size: 13, color: '#9ED4FF', bg: false });
 } else {
-FX.label(ctx, isZ ? 'Z-Type Interaction Chamber' : 'Y-Type Interaction Chamber', cx, g.bTop - 26, { size: 19, color: isZ ? '#FF9C8C' : '#FFD27F', border: isZ ? 'rgba(255,138,138,0.6)' : 'rgba(255,205,122,0.6)' });
-FX.label(ctx, T3('시료 투입', 'Feed (inlet)', '样品投入'), g.xa / 2, g.bot + g.wall + 30, { size: 18 });
-FX.label(ctx, T3('분산 배출', 'Output (dispersed)', '分散排出'), (g.xb + W) / 2, g.bot + g.wall + 30, { size: 18 });
+FX.label(ctx, isZ ? 'Z-Type Interaction Chamber' : 'Y-Type Interaction Chamber', cx, ty - 26, { size: 19, color: isZ ? '#FF9C8C' : '#FFD27F', border: isZ ? 'rgba(255,138,138,0.6)' : 'rgba(255,205,122,0.6)' });
+FX.label(ctx, T3('시료 투입', 'Feed (inlet)', '样品投入'), Math.max(70, laneEnd / 2), g.bot + g.wall + 30, { size: 18 });
+FX.label(ctx, T3('분산 배출', 'Output (dispersed)', '分散排出'), (outX + W) / 2, g.bot + g.wall + 30, { size: 18 });
 if (st.p === 0) {
 ctx.fillStyle = 'rgba(2,8,20,0.55)'; ctx.fillRect(0, 0, W, H);
 FX.label(ctx, T3('펌프 정지 — 압력을 올려 보세요', 'Pump stopped — raise the pressure', '泵已停止 — 请提高压力'), W / 2, g.yc, { size: 22, border: 'rgba(141,235,255,0.7)' });
@@ -1978,30 +2152,32 @@ gl.addColorStop(0, 'rgba(255,255,255,0.55)'); gl.addColorStop(0.45, 'rgba(255,25
 ctx.fillStyle = gl; ctx.fillRect(gx - gr, gy - gr, gr * 2, gr * 2); ctx.restore();
 FX.label(ctx, T3('압력계', 'Pressure Gauge', '压力表'), gx, gy - gr - 26, { size: 17 });
 }
+// 노즐 챔버 — 실물 외형(원통형 링 · 홈 · 각인 · 육각 너트) + 가운데 단면 창
+const chLayer = FX.layer();
+function chamberGeo(g) {
+const L = g.chW, D = Math.min(g.H * 0.3, L * 0.55), x = g.chX, y = g.pipeY;
+const win = { x: x + L * 0.2, w: L * 0.6, h: D * 0.62 }; win.y = y - win.h / 2; win.r = Math.min(9, win.h * 0.1);
+return { L, D, x, y, win, oc: x + L * 0.5, r1: g.tr * 0.9, r2: g.tr * 1.35, top: y - D / 2, ix: win.x, iw: win.w };
+}
 function chamberBody(ctx, g, t) {
-const x = g.chX, w = g.chW, y = g.pipeY, h = g.H * 0.36, top = y - h / 2;
-floorShadow(ctx, x + w / 2, top + h + 6, w * 1.25);
-const pul = 0.55 + 0.3 * Math.sin(t / 260);
-FX.steelBlock(ctx, x, top, w, h, 14, { glow: `rgba(63,216,255,${pul})`, glowBlur: 34 });
-// 절단면 (해칭)
-const ix = x + 12, iy = top + 12, iw = w - 24, ih = h - 24;
-ctx.save(); FX.rr(ctx, ix, iy, iw, ih, 8); ctx.clip();
-const cg = ctx.createLinearGradient(0, iy, 0, iy + ih); cg.addColorStop(0, '#7C889B'); cg.addColorStop(0.5, '#AAB5C5'); cg.addColorStop(1, '#6B778A');
-ctx.fillStyle = cg; ctx.fillRect(ix, iy, iw, ih);
-ctx.strokeStyle = 'rgba(40,52,70,0.35)'; ctx.lineWidth = 1;
-ctx.beginPath(); for (let k = -ih; k < iw; k += 7) { ctx.moveTo(ix + k, iy + ih); ctx.lineTo(ix + k + ih, iy); } ctx.stroke();
+const c = chamberGeo(g), pul = 0.5 + 0.3 * Math.sin(t / 260);
+floorShadow(ctx, c.x + c.L / 2, c.top + c.D + 10, c.L * 1.3);
+FX.halo(ctx, () => FX.rrx(ctx, c.x, c.top, c.L, c.D, c.D * 0.1, c.D * 0.1), `rgba(63,216,255,${pul})`, 30);
+const lay = chLayer('ch', g.W, g.H, (lc) => {
+const nutW = c.D * 0.22, nutH = c.D * 0.46, gap = c.D * 0.16;
+FX.hexNut(lc, c.x - gap - nutW, c.y, nutW, nutH); FX.hexNut(lc, c.x + c.L + gap, c.y, nutW, nutH);
+FX.nanoChamber(lc, c.x, c.y, c.L, c.D, { win: [0.2, 0.8, 0.62], gland: g.tr * 2, inner: (k, w) => {
 // 채널 (수렴 → 오리피스 → 확산)
-const oc = x + w * 0.5, r1 = g.tr * 0.9, r2 = g.tr * 1.35, gap = 2.2;
-const chan = () => {
-ctx.beginPath();
-ctx.moveTo(ix - 2, y - r1); ctx.lineTo(oc - w * 0.14, y - r1); ctx.lineTo(oc - 3, y - gap); ctx.lineTo(oc + 3, y - gap); ctx.lineTo(oc + w * 0.08, y - r2); ctx.lineTo(ix + iw + 2, y - r2);
-ctx.lineTo(ix + iw + 2, y + r2); ctx.lineTo(oc + w * 0.08, y + r2); ctx.lineTo(oc + 3, y + gap); ctx.lineTo(oc - 3, y + gap); ctx.lineTo(oc - w * 0.14, y + r1); ctx.lineTo(ix - 2, y + r1); ctx.closePath();
-};
-chan(); const lq = ctx.createLinearGradient(oc - 4, 0, oc + 8, 0); lq.addColorStop(0, '#5A2418'); lq.addColorStop(1, '#0C2E66');
-ctx.fillStyle = lq; ctx.fill();
-ctx.strokeStyle = 'rgba(230,240,255,0.7)'; ctx.lineWidth = 1.4; ctx.stroke();
-ctx.restore();
-return { oc, r1, r2, top, h, ix, iw };
+const oc = c.oc, y = c.y, r1 = c.r1, r2 = c.r2, gap2 = 2.2, L = c.L;
+k.beginPath();
+k.moveTo(w.x - 2, y - r1); k.lineTo(oc - L * 0.14, y - r1); k.lineTo(oc - 3, y - gap2); k.lineTo(oc + 3, y - gap2); k.lineTo(oc + L * 0.08, y - r2); k.lineTo(w.x + w.w + 2, y - r2);
+k.lineTo(w.x + w.w + 2, y + r2); k.lineTo(oc + L * 0.08, y + r2); k.lineTo(oc + 3, y + gap2); k.lineTo(oc - 3, y + gap2); k.lineTo(oc - L * 0.14, y + r1); k.lineTo(w.x - 2, y + r1); k.closePath();
+const lq = k.createLinearGradient(oc - 4, 0, oc + 8, 0); lq.addColorStop(0, '#5A2418'); lq.addColorStop(1, '#0C2E66');
+k.fillStyle = lq; k.fill(); k.strokeStyle = 'rgba(230,240,255,0.7)'; k.lineWidth = 1.4; k.stroke();
+} });
+});
+ctx.drawImage(lay, 0, 0, g.W, g.H);
+return c;
 }
 function chamberFX(ctx, g, t, c) {
 const y = g.pipeY, oc = c.oc;
@@ -2085,7 +2261,7 @@ pump(ctx, g, t);
 gauge(ctx, g, t);
 const c = chamberBody(ctx, g, t);
 // 챔버 안 입자 (절단면 위로)
-ctx.save(); ctx.beginPath(); ctx.rect(c.ix, g.pipeY - c.r2 - 2, c.iw, c.r2 * 2 + 4); ctx.clip();
+ctx.save(); FX.rr(ctx, c.win.x, c.win.y, c.win.w, c.win.h, c.win.r); ctx.clip(); ctx.beginPath(); ctx.rect(c.ix, g.pipeY - c.r2 - 2, c.iw, c.r2 * 2 + 4); ctx.clip();
 parts.forEach(p => { if (p.s >= sChIn - 4) { const [x, y] = posAt(pts, p.s); const k = Math.max(0.55, 1 - (p.s - sChIn) / (sOri - sChIn) * 0.45); FX.cluster(ctx, x, y, r0 * k, p.seed, 'in', t / 400 + p.seed); } });
 frags.forEach(q => { if (q.s < sOri + g.chW) { const [x, y] = posAt(pts, q.s); FX.trail(ctx, [[x - q.v * 3, y + q.off * 0.75], [x, y + q.off * 0.75]], '150,220,255', q.r * 1.4, 0.7); FX.sphere(ctx, x, y + q.off * 0.75, q.r, 'out'); } });
 ctx.restore();
