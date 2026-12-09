@@ -1515,6 +1515,21 @@ path(); ctx.strokeStyle = 'rgba(8,14,24,0.6)'; ctx.lineWidth = 1; ctx.stroke();
 const fx0 = x1 > x0 ? x0 - fw : x0, fh = h0 * 1.07;
 ctx.save(); rrx(ctx, fx0, yc - fh / 2, fw, fh, 2, 2); ctx.fillStyle = cylGrad(ctx, yc - fh / 2, fh); ctx.fill(); ctx.strokeStyle = 'rgba(8,14,24,0.7)'; ctx.stroke(); ctx.restore();
 }
+// SUFLUX® 로고 (회사 브랜드) — 각인 스타일로 그림
+const SUFLUX_D = ['M114.47,13.42h-21.05v-1.51s-.26-5.43,6.31-5.66c.1,0,8.49,0,10.9,0V0c-2.35,0-10.96,0-11.06,0-15.93.13-16.42,10.01-16.42,10.01v3.2h-.02v.2h-17.94v15.02s.26,5.66-6.71,5.66-7.24-5.05-7.24-5.05v-15.62h-11.35v.02H14.98c-11.15,0-10.81,7.89-10.81,7.89.49,8.8,10.74,8.39,10.74,8.39,0,0,9.22.12,10.29,0,1.09-.1,2.62.79,2.62,2.23s-1.62,1.91-1.62,1.91H0v6.48h25.9s11.94,1.11,12.33-7.82c.39-8.93-9.99-8.93-9.99-8.93h-7.21s-6.27.79-6.66-1.57c-.39-2.34,2.04-2.11,2.04-2.11h24.62v10.49c.4,1.43,1.38,9.95,17.64,9.95s16.76-10.02,16.76-10.02v-10.42h7.72v20.44h10.26v-20.44h10.8v20.44h29.69v-6.63h-19.43V13.42Z', 'M146.01,13.42v15.02s-.26,5.65,6.72,5.65,7.23-5.06,7.23-5.06v-15.62h23.5l11.02,7.98,11.05-7.98h16.69v6.45h-10.85l-9.5,6.87,18.91,13.68h-14.76l-11.55-8.33-11.51,8.33h-14.77l18.92-13.68-9.45-6.83h-7.49v10.48c-.42,1.45-1.39,9.97-17.66,9.97s-16.75-10.02-16.75-10.02v-10.18h-3.55v-6.73h13.79Z'], SUFLUX_W = 222.23, SUFLUX_H = 40.41;
+let sufluxP = null;
+function suflux(ctx, cx, cy, w, rot = 0, o = {}) {
+if (!sufluxP) sufluxP = SUFLUX_D.map(p => new Path2D(p));
+const sc = w / SUFLUX_W;
+const draw = (dx, dy, col) => {
+ctx.save(); ctx.translate(cx + dx, cy + dy); ctx.rotate(rot); ctx.scale(sc, sc); ctx.translate(-SUFLUX_W / 2, -SUFLUX_H / 2);
+ctx.fillStyle = col; sufluxP.forEach(p => ctx.fill(p));
+if (o.reg !== false) { ctx.font = `700 22px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText('®', SUFLUX_W + 3, -6); }
+ctx.restore();
+};
+if (o.color) draw(0, 0, o.color);
+else { draw(0.6, 0.8, 'rgba(255,255,255,0.42)'); draw(0, 0, 'rgba(24,30,40,0.82)'); }
+}
 function engrave(ctx, text, x, y, size, rot, weight = 700) {
 ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.font = `${weight} ${size}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
 ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.fillText(text, 0.6, 0.8);
@@ -1569,8 +1584,12 @@ rr(ctx, wx - 1.5, wy - 1.5, ww + 3, wh + 3, wr + 1.5); ctx.strokeStyle = 'rgba(2
 }
 if (o.text !== false && L > 150) {
 const fs = Math.max(7, Math.min((xs[1][1] - xs[1][0]) * 0.36, D * 0.075));
-engrave(ctx, 'Nano Chamber', (xs[1][0] + xs[1][1]) / 2, yc, fs, -Math.PI / 2);
-engrave(ctx, 'DIAMOND', (xs[6][0] + xs[6][1]) / 2, yc, fs * 0.9, -Math.PI / 2, 600);
+// 실물 배치: 입구 쪽 링 = Nano Chamber / DIAMOND, 출구 쪽 링 = SUFLUX® 로고
+const r1w = xs[1][1] - xs[1][0], r1c = (xs[1][0] + xs[1][1]) / 2, f1 = Math.max(6.5, Math.min(r1w * 0.3, D * 0.07));
+engrave(ctx, 'Nano Chamber', r1c + r1w * 0.15, yc, f1, Math.PI / 2, 800);
+engrave(ctx, 'DIAMOND', r1c - r1w * 0.2, yc, f1 * 0.72, Math.PI / 2, 600);
+const r6w = xs[6][1] - xs[6][0], lw = Math.min(r6w * 0.44 * (SUFLUX_W / SUFLUX_H), D * 0.6);
+suflux(ctx, (xs[6][0] + xs[6][1]) / 2, yc - lw * 0.03, lw, Math.PI / 2);
 const topY = win ? (yc - R + win.y) / 2 : yc - R * 0.6, botY = win ? (win.y + win.h + yc + R) / 2 : yc + R * 0.6;
 // 흐름 방향 화살표 (실물처럼 몸통에 각인)
 const ax = (xs[3][0] + xs[3][1]) / 2, al = (xs[3][1] - xs[3][0]) * 0.32, ah = Math.max(3, D * 0.03);
@@ -1594,7 +1613,7 @@ return win;
 const lerp = (a, b, k) => a + (b - a) * k;
 const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 const easeIn = (x) => Math.pow(Math.min(1, Math.max(0, x)), 2);
-return { FONT, TAU, fit, rr, sphere, cluster, bubble, glow, ring, trail, bolt, steelBlock, steelStrip, fitting, brushOver, backdrop, label, lerp, ease, easeIn, layer, cylGrad, tubeH, hexNut, reducer, nanoChamber, castShadow, halo, rrx };
+return { FONT, TAU, fit, rr, sphere, cluster, bubble, glow, ring, trail, bolt, steelBlock, steelStrip, fitting, brushOver, backdrop, label, lerp, ease, easeIn, layer, cylGrad, tubeH, hexNut, reducer, nanoChamber, castShadow, halo, rrx, suflux };
 })();
 /* =========================================================
 인터랙션 챔버 장면 — 시뮬레이터 · 챔버 타입 카드 공용
