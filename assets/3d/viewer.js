@@ -19,7 +19,7 @@ const VIEWS = {   // 모델 좌표 기준 포인트 뷰 [대상, 카메라 오�
   ],
 };
 const MODELS = {
-  NLM100: { url: 'assets/3d/nlm100.glb?v=9', az: 305, el: 14,
+  NLM100: { url: 'assets/3d/nlm100.glb?v=10', az: 305, el: 14,
     covers: [{ node: 'MOV_COVER', pivot: [0.162, 0.110, 0], axis: [0, 0, 1], open: -103.5 }] },
   NH500: { url: 'assets/3d/nh500.glb?v=6', az: 25, el: 14,
     covers: [{ node: 'MOV_LID', pivot: [0, 1.403, 0.25], axis: [1, 0, 0], open: -100 }] },
@@ -119,6 +119,11 @@ function upgrade(m) {
     color: m.color.clone(), metalness: m.metalness, roughness: m.roughness, transparent: m.transparent,
     opacity: m.opacity, side: m.side, emissive: m.emissive.clone(), emissiveIntensity: m.emissiveIntensity,
     map: m.map, emissiveMap: m.emissiveMap, alphaTest: m.alphaTest });
+  if (/smoked/i.test(m.name)) {             // 덮개 창: 검은 반투명(스모크) 아크릴 — 안이 어둡게 비침
+    p.color.setRGB(0.01, 0.01, 0.012); p.metalness = 0; p.roughness = 0.04; p.clearcoat = 1; p.clearcoatRoughness = 0.03;
+    p.transparent = true; p.opacity = 0.9; p.depthWrite = false; p.envMapIntensity = 1.0;
+    return p;
+  }
   if (m.map) {                              // 글자·라벨 텍스처는 그대로 (유리 처리 제외)
     p.roughness = Math.max(m.roughness, 0.35); p.metalness = 0; p.envMapIntensity = 0.6;
     if (m.transparent) { p.depthWrite = false; p.polygonOffset = true; p.polygonOffsetFactor = -2; p.polygonOffsetUnits = -2; }
